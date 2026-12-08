@@ -41,11 +41,14 @@ def test_snapshot_keeps_full_score_and_trace_semantics(tmp_path):
 def test_report_before_first_run_keeps_readme_and_emits_protocol_paper(tmp_path):
     """A fresh checkout supports an explicit, illustrated preregistration-only publication."""
     readme = tmp_path / "README.md"
-    readme.write_text("# Intro\n\nRelated work.\n\n<!-- RESULTS:START -->\n"
-                      "<!-- RESULTS:END -->\n\n## Reproduction\n\n"
+    readme.write_text("# Intro\n\nRelated work.\n\n<!-- SETUP:START -->\n<!-- SETUP:END -->\n\n<!-- RESULTS:START -->\n"
+                      "<!-- RESULTS:END -->\n\n## Reproduction\n\n<!-- STATUS:START -->\n<!-- STATUS:END -->\n\n"
                       "<!-- MILESTONES:START -->\n<!-- MILESTONES:END -->", encoding="utf-8")
     study = build_report(tmp_path)
     assert not study["runs"]
+    # Optional setup and status sections are filled even before the first run.
+    assert "The setup table appears after the first full-budget run" in readme.read_text(encoding="utf-8")
+    assert "### Current and planned runs" in readme.read_text(encoding="utf-8")
     assert (tmp_path / "docs" / "figures" / "architecture.png").is_file()
     # The geometry examples have exact formulas and can be drawn before any training run.
     assert (tmp_path / "docs" / "figures" / "penalty-directions.png").is_file()
@@ -89,3 +92,21 @@ def test_development_gap_animation_uses_matched_confirmatory_checkpoints(tmp_pat
     assert (tmp_path / "figures" / "dev-gap.gif").read_bytes()[:6] == b"GIF89a"
     assert {"summary_card", "poster"} <= products.keys()
 
+
+def test_setup_table_reads_budgets_corpora_and_derivative_precision_from_records():
+    """The README setup table states recorded values, taking derivative precision from a third-order run."""
+    from thirdloss.readme_setup import setup_table
+    splits = {s: {"documents": n, "tokens": 10 * n} for s, n in (("train", 1000), ("dev", 20), ("test", 30))}
+    shared = {"stage": "abstracts", "phase": "confirm", "seed": 1, "status": "complete", "trainable_parameters": 786432,
+              "token_budget": 524288, "batch_windows": 8, "context": 128, "device": "cuda", "gpu": "GPU", "torch": "2"}
+    study = {"runs": [{**shared, "id": "a-ce", "method": "ce"},
+                      {**shared, "id": "a-third", "method": "third", "derivative_dtype": "float64", "derivative_device": "cpu"}],
+             "context": {"stories": {}, "abstracts": {"datasets": {"sources": [{"repo": "org/data", "revision": "abc"}],
+                                                                 "splits": splits},
+                                                    "selection": {"candidates": {"third": [{"ratio": .01}, {"ratio": .1}]},
+                                                                  "ratios": {"third": .01}}}},
+             "stages": {"abstracts": {"n_expected_seeds": 8}}}
+    table = setup_table(study)
+    assert "Pythia-410M" in table and "TinyStories" not in table
+    assert "| 1,000 / 20 / 30 |" in table and "| — / 524,288 |" in table
+    assert "| float64 on cpu |" in table and "1%, 10% / third 1%" in table

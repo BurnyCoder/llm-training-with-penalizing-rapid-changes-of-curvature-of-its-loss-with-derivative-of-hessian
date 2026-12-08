@@ -13,7 +13,8 @@ from .flatness_progress import geometry_coverage
 from .flatness_tables import checkpoint_table,flatness_ledger
 from .readme_comparisons import comparison_sections,geometry_headlines
 from .records import HORIZONS
-from .run_inventory import inventory,matrix_markdown,status_lines
+from .readme_setup import setup_table
+from .run_inventory import inventory,matrix_markdown,status_lines,work_table
 from .report_paper import write_paper
 from .report_records import (
     METHODS, PAGES, STAGES, atomic_text, completed, describe_difference, example_runs, finite, fmt, study_snapshot,
@@ -290,12 +291,16 @@ def _update_sections(path,sections):
     atomic_text(path,content)
 
 
+def _hybrid_progress(data):
+    """Count finished hybrid runs and shared checkpoints and name the width-analysis status."""
+    return (f"TinyStories hybrid follow-up: {data['completed_arms']} of 48 full runs and "
+            f"{data['completed_trunks']} of 8 shared checkpoints complete. Width analysis status is “{data['status']}”.")
+
+
 def _hybrid_report(root,study):
     """Report each observed width, censoring, matched fit and preregistered sign comparison."""
     data = study["hybrid"]
-    headline = (f"TinyStories hybrid follow-up: {data['completed_arms']} of 48 full runs and "
-                f"{data['completed_trunks']} of 8 shared checkpoints complete. "
-                f"Width analysis status is “{data['status']}”. " + hybrid_bound_text(data)).strip()
+    headline = (_hybrid_progress(data)+" "+hybrid_bound_text(data)).strip()
     material = ["# Hybrid schedules on TinyStories",headline,
                 "[Frozen protocol and decision rule](preregistration.md) · "
                 "[Interactive measurement and run selector](../../docs/index.html#curves)",
@@ -412,15 +417,9 @@ def build_report(root: Path = Path(".")) -> dict:
         if key in figures:
             summary.append(f"![{label}](../docs/figures/{figures[key]})")
     atomic_text(root / "reports" / "summary.md", "\n\n".join(summary) + "\n")
-    badge = (f"[Explore the results]({PAGES}) · [Hugging Face explorer](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer) · "
-             "[Hugging Face collection](https://huggingface.co/collections/BurnyCoder/third-derivatives-in-language-model-training-6b067fb7d5ae3eca49ebb378) · "
-             "[Paper](reports/paper.pdf) · [Run ledger](reports/experiments/experiments.md)")
-    opening,side_by_side=comparison_sections(study)
+    opening,side_by_side=comparison_sections(study,figures)
     if audit:
         opening += "\n\n"+audit_prose+f" [Independent scientific audit](reports/{review})"
-    opening+="\n\n### Current and planned runs\n\n"+"\n\n".join(status_lines(study))+"\n\n"+(
-             "[Finished, active and planned experiments](reports/planned-runs.md#current-evidence-and-remaining-runs) · "
-             "[Live measurements](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer)")
     _update_sections(root/"reports"/"planned-runs.md",[("RUNS",matrix_markdown(study),False)])
     _update_sections(root/"reports"/"plan.md",[("STATUS","\n\n".join(["## Current evidence",*status_lines(study),
                      _stage_summary(study),hybrid+" [Hybrid results](hybrid/results.md)",
@@ -429,15 +428,13 @@ def build_report(root: Path = Path(".")) -> dict:
     seed_status=("The final seed analysis is complete. It gives the across-seed spread and the range of medians "
                  "when each paired seed is omitted in turn." if sensitivity else
                  "Seed sensitivity is the final stage, after both primary test evaluations, all hybrid replications and checkpoint flatness.")
-    side_by_side+="\n\n"+seed_status+" [Final seed-sensitivity report](reports/seed-sensitivity.md)"
-    readme = [side_by_side,badge,overview,hybrid+" [Width measurements, scores and controls](reports/hybrid/results.md)",
-              "[Full score table, strength search and per-seed test differences](reports/summary.md)"]
-    if "hybrid_width" in figures:
-        readme.append("![Directional width by TinyStories arm and seed](docs/figures/hybrid_width.png)")
-    readme.append("![Parameter-space computation graph](docs/figures/architecture.png)")
-    for key in ("paired", "curves"):
-        if key in figures:
-            readme.append(f"![{'Paired test differences' if key == 'paired' else 'Development NLL'}](docs/figures/{figures[key]})")
+    # Run counts and the schedule have their own README section; the hybrid bound sentence stays in RESULTS.
+    status="\n\n".join(["### Current and planned runs",*status_lines(study),work_table(study),overview,
+                        _hybrid_progress(study["hybrid"])+" [Width measurements, scores and controls](reports/hybrid/results.md)",
+                        seed_status+" [Final seed-sensitivity report](reports/seed-sensitivity.md)",
+                        "[Finished, active and planned experiments](reports/planned-runs.md#current-evidence-and-remaining-runs) · "
+                        "[Live measurements](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer)"])
+    readme = [side_by_side,"[Full score table, strength search and per-seed test differences](reports/summary.md)"]
     examples=example_runs(study["runs"])
     if examples:
         readme.append("### Full generations by method")
@@ -447,11 +444,14 @@ def build_report(root: Path = Path(".")) -> dict:
             if links:
                 readme.append(f"**{name}** · "+" · ".join(links))
     _update_sections(root/"README.md",[("RESULTS","\n\n".join(readme),True),("READOUT",opening,False),
+                                      ("SETUP",setup_table(study),False),("STATUS",status,False),
                                       ("MILESTONES",_experiment_milestones(study),False)])
-    # The collection's landing card shows the same tables with native Hub evidence links.
-    hub_base="https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/"
-    hub_tables=re.sub(r"\]\(((?:reports|results)/)",lambda match:"]("+hub_base+match.group(1),
-                      opening+"\n\n"+side_by_side)
+    # The collection's landing card shows the same tables with native Hub evidence links. Images use raw
+    # "resolve" URLs and documents use "blob" pages: https://huggingface.co/docs/hub/en/repositories-getting-started
+    hub_base="https://huggingface.co/BurnyCoder/thirdloss-study/"
+    hub_tables=re.sub(r"\]\(((?:reports|results)/)",lambda match:"]("+hub_base+"blob/main/research/"+match.group(1),
+                      "\n\n".join([opening,status,side_by_side]))
+    hub_tables=hub_tables.replace("](docs/","]("+hub_base+"resolve/main/research/docs/")
     _update_sections(root/"docs"/"hub"/"archive.md",[("COMPARISONS",hub_tables,True)])
     write_paper(study, root / "reports" / "paper.pdf", root / "docs" / "figures", figures)
     return study

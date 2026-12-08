@@ -14,6 +14,8 @@ from torch import nn
 from torch.nn import functional as F
 
 PYTHIA = "EleutherAI/pythia-410m"
+# Adapter settings shared by training and the README setup table (PEFT LoraConfig keyword arguments).
+LORA_SETTINGS = {"r": 8, "lora_alpha": 16, "target_modules": ["query_key_value"], "lora_dropout": 0.0, "bias": "none"}
 REVISION = "9879c9b5f8bea9051dcb0e68dff21493d67e9d4f"
 
 
@@ -123,8 +125,7 @@ def build_model(stage, seed, device, storage):
         for name, child in list(parent.named_children()):
             if isinstance(child, nn.LayerNorm):
                 setattr(parent, name, PrimitiveLayerNorm(child))
-    lora = LoraConfig(task_type=TaskType.CAUSAL_LM, r=8, lora_alpha=16,
-                      target_modules=["query_key_value"], lora_dropout=0.0, bias="none")
+    lora = LoraConfig(task_type=TaskType.CAUSAL_LM, **LORA_SETTINGS)
     return get_peft_model(base, lora).to(device)
 
 
