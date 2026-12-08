@@ -13,16 +13,46 @@ Does penalizing changes in loss curvature improve next-token prediction? The stu
 
 **Lower next-token loss (NLL) is better** because the model assigns more probability to the tokens that actually came next. **Higher top-1 accuracy is better** because the model’s first guess is correct more often. Higher speed means more training targets per second. Lower peak memory uses fewer resources.
 
+### What works and what doesn't
+
+✅ supported by its registered test or check · ❌ not supported, or a cost · ⏳ awaiting data · ➖ descriptive, without a registered decision
+
+- ❌ **TinyStories pretraining · vs AdamW** · Third order had lower test NLL in 4/8 paired seeds (median difference +0.000028 nats/token, Holm p = 0.63672). Not a significant improvement.
+- ✅ **TinyStories pretraining · vs Hessian trace** · Third order had lower test NLL in 8/8 paired seeds (median difference -0.000222 nats/token, Holm p = 0.00781). Significant after Holm correction.
+- ❌ **TinyStories pretraining · registered hypothesis** · The registered test of superiority over both baselines was inconclusive. The preregistered hypothesis requires lower test NLL than both baselines.
+- ⏳ **Pythia-410M adapters · test pending** · Awaiting paired test results (4 of 8 full-horizon training triplets). On the full development split so far (4/8 seeds), third-order NLL was 0.000080 higher than AdamW and 0.000162 higher than Hessian trace.
+- ❌ **Compute cost** · Throughput includes the derivative probes. TinyStories pretraining: 69.4% slower than AdamW; at equal training time its fixed-window development NLL was 0.47247 higher. Pythia-410M adapters: 92.4% slower than AdamW; at equal training time its fixed-window development NLL was 0.12743 higher.
+- ❌ **TinyStories hybrid schedules** · Curvature-dependent vs fixed late ramp, 4/8 paired seeds. Adaptive development NLL was 0.000203 lower. It retained 0.0542 less directional width after the switch. Median final widths were 13.103 (adaptive) and 13.159 (fixed). The registered width-superiority criterion can no longer be met. Whether more width improves prediction is unknown.
+- ➖ **Flatness of the trained weights** · Third order had the largest median directional width in 2 of 2 model families (see Flatness at a glance). This secondary measurement was added after the pilot results, no superiority claim uses it, and its relation to held-out prediction is unknown.
+- ➖ **Controls and ablations (pilot seed only)** · TinyStories pretraining: third-order development NLL was 0.001749 lower than Squared Hessian, 0.000322 lower than Scrambled signs, 0.000241 lower than Trace + third; Pythia-410M adapters: third-order development NLL was 0.000342 higher than Squared Hessian, 0.000051 higher than Scrambled signs, 0.000034 lower than Trace + third. One seed per arm supports no significance test.
+- ✅ **Sanity check against untrained references** · Every trained run reached lower development NLL than both the unigram and the initial checkpoint. TinyStories pretraining: smallest margin 2.105654 nats/token over 57 trained runs; Pythia-410M adapters: smallest margin 0.135362 nats/token over 22 trained runs.
+
 | Model and split | Matched evidence | Third-order NLL vs AdamW<br>↓ Lower is better | Third-order NLL vs trace<br>↓ Lower is better | Speed vs AdamW<br>↑ Higher is better |
 | --- | --- | --- | --- | --- |
 | TinyStories pretraining · test | 8/8 full-budget seeds | 0.000028 higher | 0.000222 lower | 69.4% slower |
 | Pythia-410M adapters · dev | 4/8 full-budget seeds | 0.000080 higher | 0.000162 higher | 92.4% slower |
 
-**Adaptive vs fixed-ramp hybrid** · 4/8 paired seeds. Adaptive development NLL was 0.000203 lower. It retained 0.0542 less directional width after the switch. Median final widths were 13.103 (adaptive) and 13.159 (fixed). Whether more width improves prediction is unknown.
-
-**TinyStories pretraining** · The registered test of superiority over both baselines was inconclusive. Third order had lower test NLL in 4/8 pairs against AdamW (Holm p = 0.63672) and 8/8 against Hessian trace (Holm p = 0.00781). **Pythia-410M adapters** · Awaiting paired test results (4 of 8 full-horizon training triplets).
-
 [Side-by-side scores, accuracy, speed and memory](#side-by-side-comparisons) · [Flatness by variant and baseline](#all-variants-and-baselines) · [Live explorer](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer) · [Paired tests and intervals](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/reports/summary.md)
+
+![Paired test differences: one dot per seed, with the median and its interval](https://huggingface.co/BurnyCoder/thirdloss-study/resolve/main/research/docs/figures/paired.png)
+
+![Animated paired development-loss gap during training](https://huggingface.co/BurnyCoder/thirdloss-study/resolve/main/research/docs/figures/dev-gap.gif)
+
+*Animation: third-order minus baseline fixed-window development NLL for each matched seed (thin lines) and their median (bold) as training proceeds. Below zero favors third order. This post hoc view of the recorded checkpoints is descriptive and is not the registered test.*
+
+### One concrete example
+
+**TinyStories pretraining · same prompt, seed 1**
+
+| Source | Text |
+| --- | --- |
+| **Prompt** · model input | <samp>Once upon a time, there was a clever little dog named Max. Max loved</samp> |
+| **Reference** · actual dev continuation | <samp> to run and play with his friends in the park. One day, Max was running very fast when he fell and hurt his knee.<br><br>Max went to his friend, the wise old owl,</samp> |
+| [AdamW](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-confirm-s01-ce-r00/samples.jsonl) | <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> |
+| [Hessian trace](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-confirm-s01-trace-r01/samples.jsonl) | <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> |
+| [Third order](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-confirm-s01-third-r01/samples.jsonl) | <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> |
+
+All model continuations are character-identical. Each was sampled at temperature 0.8 with sampling seed 7401.
 
 ### Flatness at a glance
 
@@ -43,13 +73,32 @@ The post-hoc copy check found exact passages of at least 50 tokens in 26 of 21,9
 
 ### Current and planned runs
 
-**Snapshot at 2026-11-26T12:35:20+00:00** · 201/305 experimental milestones complete.
+**Snapshot at 2026-12-08T01:01:06+00:00** · 201/305 experimental milestones complete.
 
 **Recorded activity** · Experiments paused by request. The remaining runs have no scheduled start date.
 
 **First run on resumption** · Research abstracts · Third derivative · confirm seed 5 (1%).
 
 The measured remaining-time scenarios are 18.82–19.42 machine-hours.
+
+| Work | Complete | Remaining | Planned |
+| --- | --- | --- | --- |
+| TinyStories · development and controls | 12 | 0 | 12 |
+| TinyStories · full-budget primary runs | 24 | 0 | 24 |
+| TinyStories · frozen tests | 24 | 0 | 24 |
+| TinyStories · checkpoint flatness | 64 | 28 | 92 |
+| Research abstracts · development and controls | 12 | 0 | 12 |
+| Research abstracts · full-budget primary runs | 12 | 12 | 24 |
+| Research abstracts · frozen tests | 0 | 24 | 24 |
+| Research abstracts · checkpoint flatness | 25 | 12 | 37 |
+| TinyStories · shared hybrid checkpoints | 5 | 3 | 8 |
+| TinyStories · full hybrid runs | 23 | 25 | 48 |
+
+Recorded 90 runs, including 89 with a completed summary.
+
+TinyStories hybrid follow-up: 23 of 48 full runs and 5 of 8 shared checkpoints complete. Width analysis status is “awaiting eight paired width measurements”. [Width measurements, scores and controls](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/reports/hybrid/results.md)
+
+Seed sensitivity is the final stage, after both primary test evaluations, all hybrid replications and checkpoint flatness. [Final seed-sensitivity report](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/reports/seed-sensitivity.md)
 
 [Finished, active and planned experiments](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/reports/planned-runs.md#current-evidence-and-remaining-runs) · [Live measurements](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer)
 
@@ -104,6 +153,8 @@ Peak host memory (lower uses less RAM) was AdamW 14.04 GiB, Hessian trace 14.04 
 Awaiting paired test results (4 of 8 full-horizon training triplets).
 
 The equal-time row uses the last available fixed-window development score at or before the fastest run’s finish time in each seed. Full-split NLL uses every development target. Training speed includes regularizer probes. Adapter derivatives use CPU float64 with one GPU reserved. [Timing definitions and checkpoint lags](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/reports/summary.md)
+
+![Fixed-window development NLL during training for every stage and phase](https://huggingface.co/BurnyCoder/thirdloss-study/resolve/main/research/docs/figures/curves.png)
 
 ### Flatness of the trained checkpoints
 
@@ -238,6 +289,8 @@ Each row uses seeds that finished both arms. Width changes use bracket midpoints
 
 **Registered width decision** · Awaiting eight paired width measurements. Adaptive was narrower than the fixed ramp in 4 bracket-resolved pairs. Even the most favorable completion of the eight planned pairs gives raw p ≥ 0.63671875. The registered joint width-superiority criterion is unreachable. [Numerical bounds, training fit and paired differences](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/reports/hybrid/results.md)
 
+![Directional width by TinyStories arm and seed](https://huggingface.co/BurnyCoder/thirdloss-study/resolve/main/research/docs/figures/hybrid_width.png)
+
 **Training diagnostics have no established better direction for held-out prediction.** A smaller derivative penalty meets its training objective more closely. The raw Hessian trace, third-derivative estimate, gradient norm and penalty strength describe the training process. Their predictive value is assessed separately by held-out NLL. [Objectives and endpoints](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/reports/preregistration.md)
 
 <details><summary>Squared-Hessian, scrambled-gradient, combined and untrained controls</summary>
@@ -273,39 +326,72 @@ Each row uses seeds that finished both arms. Width changes use bracket midpoints
 
 ### Same-prompt continuations
 
-Each panel shows the first saved prompt and full continuations from the lowest matched seed. These examples have no quality rating. The method names link to the raw generations.
-
-<details><summary>TinyStories pretraining · same prompt, seed 1</summary>
-
-**Prompt** <samp>Once upon a time, there was a clever little dog named Max. Max loved</samp>
-
-| [AdamW](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-confirm-s01-ce-r00/samples.jsonl) | [Hessian trace](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-confirm-s01-trace-r01/samples.jsonl) | [Third order](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-confirm-s01-third-r01/samples.jsonl) |
-| --- | --- | --- |
-| <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> | <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> | <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> |
-
-</details>
+Each panel shows the first saved prompt, the text that actually followed it in the held-out document, and full continuations from the lowest matched seed. These examples have no quality rating. The method names link to the raw generations. The first primary example is open in [One concrete example](#one-concrete-example).
 
 <details><summary>Pythia-410M adapters · same prompt, seed 1</summary>
 
-**Prompt** <samp>One of the central objectives of contemporary neuroimaging research is to<br>create predictive models</samp>
+| Source | Text |
+| --- | --- |
+| **Prompt** · model input | <samp>One of the central objectives of contemporary neuroimaging research is to<br>create predictive models</samp> |
+| **Reference** · actual dev continuation | <samp> that can disentangle the connection between patterns<br>of functional connectivity across the entire brain and various behavioral<br>traits. Previous studies have shown that models trained to predict behavioral<br>features from the individual&#x27;s functional</samp> |
+| [AdamW](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-confirm-s01-ce-r00/samples.jsonl) | <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> |
+| [Hessian trace](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-confirm-s01-trace-r01-fp64/samples.jsonl) | <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> |
+| [Third order](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-confirm-s01-third-r01-fp64/samples.jsonl) | <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> |
 
-| [AdamW](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-confirm-s01-ce-r00/samples.jsonl) | [Hessian trace](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-confirm-s01-trace-r01-fp64/samples.jsonl) | [Third order](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-confirm-s01-third-r01-fp64/samples.jsonl) |
-| --- | --- | --- |
-| <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> | <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> | <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> |
+All model continuations are character-identical. Each was sampled at temperature 0.8 with sampling seed 7401.
 
 </details>
 
 <details><summary>TinyStories hybrid schedules · same prompt, seed 21</summary>
 
-**Prompt** <samp>Once upon a time, there was a clever little dog named Max. Max loved</samp>
-
-| [Adaptive](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-hybrid-s21-adaptive-r01/samples.jsonl) | [Fixed ramp](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-hybrid-s21-late-r01/samples.jsonl) |
+| Source | Text |
 | --- | --- |
-| <samp> to play on the swings and slide. His owner liked to run and play outside. Lily was happy to see his dog and play.<br><br>One day, Max found a big hole in his house</samp> | <samp> to play on the swings and slide. His owner liked to run and play outside. Lily was happy to see his dog and play.<br><br>One day, Max found a big hole in his mail</samp> |
+| **Prompt** · model input | <samp>Once upon a time, there was a clever little dog named Max. Max loved</samp> |
+| **Reference** · actual dev continuation | <samp> to run and play with his friends in the park. One day, Max was running very fast when he fell and hurt his knee.<br><br>Max went to his friend, the wise old owl,</samp> |
+| [Adaptive](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-hybrid-s21-adaptive-r01/samples.jsonl) | <samp> to play on the swings and slide. His owner liked to run and play outside. Lily was happy to see his dog and play.<br><br>One day, Max found a big hole in his house</samp> |
+| [Fixed ramp](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-hybrid-s21-late-r01/samples.jsonl) | <samp> to play on the swings and slide. His owner liked to run and play outside. Lily was happy to see his dog and play.<br><br>One day, Max found a big hole in his mail</samp> |
+
+The 2 model continuations contain 2 distinct texts. Each was sampled at temperature 0.8 with sampling seed 7401.
 
 </details>
 
-Seed sensitivity is the final stage, after both primary test evaluations, all hybrid replications and checkpoint flatness. [Final seed-sensitivity report](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/reports/seed-sensitivity.md)
+<details><summary>TinyStories pretraining · pilot arms, ablations and untrained controls · same prompt, seed 0</summary>
+
+| Source | Text |
+| --- | --- |
+| **Prompt** · model input | <samp>Once upon a time, there was a clever little dog named Max. Max loved</samp> |
+| **Reference** · actual dev continuation | <samp> to run and play with his friends in the park. One day, Max was running very fast when he fell and hurt his knee.<br><br>Max went to his friend, the wise old owl,</samp> |
+| [AdamW](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-pilot-s00-ce-r00/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Hessian trace](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-pilot-s00-trace-r01/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Third order](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-pilot-s00-third-r01/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Squared Hessian](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-pilot-s00-hessian_norm-r03/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Scrambled signs](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-pilot-s00-sham-r01/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Trace + third](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-pilot-s00-combined-r01/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Initial checkpoint](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-control-s00-initial-r00/samples.jsonl) | <samp> break painted pleaseerp gif neat lead bro comfort rid shr search impressedosairs try ants oss note daughter woodLater rest independent stars stonesiver mixaybe Le spoon readMe fingersiew embar bached mail</samp> |
+| [Unigram](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/stories-control-s00-unigram-r00/samples.jsonl) | <samp> it said her mom girlan he said that fell flut back&#x27;s hard. a them into work protectt hug?&quot; his and little teeth &quot;What sky some Timmy and on <br> down As&#x27;s<br> very</samp> |
+
+The 8 model continuations contain 3 distinct texts.
+
+</details>
+
+<details><summary>Pythia-410M adapters · pilot arms, ablations and untrained controls · same prompt, seed 0</summary>
+
+| Source | Text |
+| --- | --- |
+| **Prompt** · model input | <samp>One of the central objectives of contemporary neuroimaging research is to<br>create predictive models</samp> |
+| **Reference** · actual dev continuation | <samp> that can disentangle the connection between patterns<br>of functional connectivity across the entire brain and various behavioral<br>traits. Previous studies have shown that models trained to predict behavioral<br>features from the individual&#x27;s functional</samp> |
+| [AdamW](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-pilot-s00-ce-r00/samples.jsonl) | <samp> that will accurately predict the behavior of<br>patient-specific neurological disorders such as epilepsy. In this paper, we<br>present a novel dataset of EEG data recorded from children with focal<br>subcortical epilepsy</samp> |
+| [Hessian trace](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-pilot-s00-trace-r01-fp64/samples.jsonl) | <samp> that will be used to assess the cognitive<br>performance of neurological disorders. We will focus on three major areas:<br>(1) the nervous system as a whole, (2) the brain regions that</samp> |
+| [Third order](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-pilot-s00-third-r01-fp64/samples.jsonl) | <samp> that will accurately predict the behavior of<br>patient-specific neurological disorders such as epilepsy. In this paper, we<br>present a novel dataset of EEG data recorded from children with focal<br>subcortical epilepsy</samp> |
+| [Squared Hessian](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-pilot-s00-hessian_norm-r03-fp64/samples.jsonl) | <samp> that will be used to assess the cognitive<br>performance of neurological disorders. We will focus on three major areas:<br>(1) the nervous system as a whole, (2) the brain regions that</samp> |
+| [Scrambled signs](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-pilot-s00-sham-r01-fp64/samples.jsonl) | <samp> that will accurately predict the behavior of<br>patient-specific neurological disorders such as epilepsy. In this paper, we<br>present a novel dataset of EEG data recorded from children with focal<br>subcortical epilepsy</samp> |
+| [Trace + third](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-pilot-s00-combined-r01-fp64/samples.jsonl) | <samp> that will be used to assess the cognitive<br>performance of neurological disorders. We will focus on three major<br>models that have demonstrated predictive ability. The first model, the<br>cognitive function model, is</samp> |
+| [Initial checkpoint](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-control-s00-initial-r00/samples.jsonl) | <samp> that will be used by neuroscience researchers to<br>identify cases of a disease or to select appropriate therapeutic intervention.<br><br>The research of Peter Seager and colleagues has demonstrated that the brain<br>can</samp> |
+| [Unigram](https://huggingface.co/BurnyCoder/thirdloss-study/blob/main/research/results/abstracts-control-s00-unigram-r00/samples.jsonl) | <samp> neural. is novel In used describe sacrific the theruction<br> To their<br>zo than chronic current the the factor an( simultaneouslyrelated<br>exchange<br>purpose,) was} standards<br> of<br> radio.</samp> |
+
+The 8 model continuations contain 5 distinct texts.
+
+</details>
 
 <!-- COMPARISONS:END -->
 
