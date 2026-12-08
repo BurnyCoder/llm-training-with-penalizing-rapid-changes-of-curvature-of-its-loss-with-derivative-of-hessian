@@ -13,7 +13,7 @@ from .flatness_progress import geometry_coverage
 from .flatness_tables import checkpoint_table,flatness_ledger
 from .readme_comparisons import comparison_sections,geometry_headlines
 from .records import HORIZONS
-from .readme_setup import setup_table
+from .readme_setup import setup_table,technology_table
 from .run_inventory import inventory,matrix_markdown,status_lines,work_table
 from .report_paper import write_paper
 from .report_records import (
@@ -444,7 +444,7 @@ def build_report(root: Path = Path(".")) -> dict:
             if links:
                 readme.append(f"**{name}** · "+" · ".join(links))
     _update_sections(root/"README.md",[("RESULTS","\n\n".join(readme),True),("READOUT",opening,False),
-                                      ("SETUP",setup_table(study),False),("STATUS",status,False),
+                                      ("SETUP",setup_table(study),False),("TECH",technology_table(root),False),("STATUS",status,False),
                                       ("MILESTONES",_experiment_milestones(study),False)])
     # The collection's landing card shows the same tables with native Hub evidence links. Images use raw
     # "resolve" URLs and documents use "blob" pages: https://huggingface.co/docs/hub/en/repositories-getting-started

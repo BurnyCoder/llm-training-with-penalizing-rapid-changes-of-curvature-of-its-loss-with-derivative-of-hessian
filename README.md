@@ -4,6 +4,8 @@
 
 Does a language model predict unseen tokens better when training penalizes rapid changes in loss curvature? We test this on a TinyStories decoder trained from scratch and on Pythia-410M attention adapters. A second TinyStories experiment compares a fixed late start with a schedule that increases the penalty as measured curvature falls. [Study design](reports/planned-runs.md)
 
+The research background includes flat minima, Hessian measurements and third derivatives in language modeling and other fields. [Original flat-minima paper](https://people.idsia.ch/~juergen/fm/node1.html) · [Hessian regularization in GPT-2](https://arxiv.org/pdf/2306.08553#page=12) · [Hessians in image classification](https://arxiv.org/pdf/2012.03801) · [Third derivatives in language-model training dynamics](https://arxiv.org/pdf/2505.22042) · [Derivative penalties in splines](https://doi.org/10.1007/BFb0086566)
+
 - **How it works.** On randomly gated updates, two random ±1 vectors reduce the loss’s third-derivative tensor to one vector. Its squared length estimates the tensor’s total squared size without bias. AdamW minimizes next-token cross-entropy plus a calibrated multiple of that estimate. [How it works](#how-it-works)
 - **Why.** Flat minima, where many nearby weight settings fit equally well, have been linked to better generalization. Earlier work penalized curvature (the Hessian) to reach them. Two minima can share low curvature at the bottom while one steepens much sooner, and third derivatives measure that change. [Background and motivation](#background-and-motivation)
 - **Methods compared.** Ordinary AdamW, a Hessian-trace penalty (the closest earlier method) and the third-order penalty, all with equal training tokens and paired seeds. Controls cover the squared Hessian norm, scrambled gradient signs, trace plus third order, the untrained initial checkpoint and a unigram model. A TinyStories follow-up tests six trace-then-third-order schedules. [Methodology](#methodology)
@@ -129,16 +131,33 @@ flowchart TD
 
 ## Technologies
 
-| Purpose | Technology |
-|---|---|
-| Environment | Python 3.12 and [uv](https://docs.astral.sh/uv/), with every version pinned in [`uv.lock`](uv.lock) |
-| Training and higher-order derivatives | [PyTorch](https://pytorch.org/) `torch.autograd.grad` with `create_graph=True` on the CUDA 13.2 wheel ([pyproject.toml](pyproject.toml)) |
-| Pretrained model and adapters | [Transformers](https://huggingface.co/docs/transformers) for Pythia-410M and [PEFT](https://huggingface.co/docs/peft) LoRA |
-| Data and tokenization | [Hugging Face Hub](https://huggingface.co/docs/huggingface_hub), [tokenizers](https://huggingface.co/docs/tokenizers), [PyArrow](https://arrow.apache.org/docs/python/) and [safetensors](https://huggingface.co/docs/safetensors) |
-| Statistics | Exact sign tests, Holm adjustment and order-statistic intervals in [analysis.py](src/thirdloss/analysis.py), with [SciPy](https://scipy.org/) |
-| Figures, animation, poster and paper | [Matplotlib](https://matplotlib.org/) with [Pillow](https://pillow.readthedocs.io/) for the GIF, and [ReportLab](https://docs.reportlab.com/) for the PDF |
-| Explorer | Static HTML and JavaScript on GitHub Pages and a Hugging Face Space ([docs/index.html](docs/index.html)) |
-| Tests | [pytest](https://docs.pytest.org/) and [pypdf](https://pypdf.readthedocs.io/) |
+[uv](https://docs.astral.sh/uv/) installs the exact versions in [`uv.lock`](uv.lock), with PyTorch from the CUDA wheel index named in [`pyproject.toml`](pyproject.toml). Higher-order derivatives use `torch.autograd.grad` with `create_graph=True`. The sign tests, Holm adjustment and order-statistic intervals are implemented exactly in [analysis.py](src/thirdloss/analysis.py). The explorer is static HTML and JavaScript ([docs/index.html](docs/index.html)) served by GitHub Pages and a Hugging Face Space. The report command reads the table below from the dependency files.
+
+<!-- TECH:START -->
+
+| Package | Role in this project | Constraint in pyproject.toml | Locked version (uv.lock) |
+| --- | --- | --- | --- |
+| [Python](https://docs.python.org/3.12/) | Interpreter, managed by [uv](https://docs.astral.sh/uv/) | `>=3.12,<3.13` | 3.12 (`.python-version`) |
+| [torch](https://pytorch.org/docs/stable/autograd.html) | Training, nested Hessian-vector products and the fourth-order penalty gradient | `==2.15.0` | 2.15.0+cu132 |
+| [transformers](https://huggingface.co/docs/transformers) | Pinned Pythia-410M model | `>=5.24,<6` | 5.24.1 |
+| [peft](https://huggingface.co/docs/peft) | LoRA adapters on the attention projections | `>=0.22,<1` | 0.22.0 |
+| [huggingface-hub](https://huggingface.co/docs/huggingface_hub) | Pinned corpus and model downloads, and publication | `>=1` | 2.4.0 |
+| [tokenizers](https://huggingface.co/docs/tokenizers) | TinyStories tokenizer trained on training documents | `>=0.22` | 0.23.3 |
+| [safetensors](https://huggingface.co/docs/safetensors) | Fitted weight files | `>=0.5` | 0.8.0 |
+| [pyarrow](https://arrow.apache.org/docs/python/) | Reading the TinyStories parquet shards | `>=20` | 26.0.1 |
+| [numpy](https://numpy.org/doc/stable/) | Seeded window and gate sampling, token arrays | `>=2` | 2.5.5 |
+| [scipy](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.binomtest.html) | Independent re-check of the sign tests in the scientific audit | `>=1.14` | 1.18.1 |
+| [matplotlib](https://matplotlib.org/stable/) | Figures, the animation, the summary card and the poster | `>=3.10` | 3.11.2 |
+| [pillow](https://pillow.readthedocs.io/) | GIF encoding for the animation (installed with Matplotlib) | via a dependency | 13.0.0 |
+| [reportlab](https://docs.reportlab.com/) | Paper PDF | `>=4` | 5.1.1 |
+| [filelock](https://py-filelock.readthedocs.io/) | Locks shared by concurrent training, flatness and publication processes | `>=3` | 4.3.1 |
+| [httpx](https://www.python-httpx.org/) | Verified public HTTPS fallback for corpus downloads | `>=0.27` | 0.28.1 |
+| [python-dotenv](https://saurabh-kumar.com/python-dotenv/) | `.env` configuration | `>=1` | 1.2.4 |
+| [psutil](https://psutil.readthedocs.io/) | Process memory measurements | `>=6` | 7.2.2 |
+| [pytest](https://docs.pytest.org/) | Test suite | `>=8` | 9.2.0 |
+| [pypdf](https://pypdf.readthedocs.io/) | Reading the generated paper in tests | `>=5` | 7.1.1 |
+
+<!-- TECH:END -->
 
 ## Glossary
 
@@ -157,6 +176,7 @@ flowchart TD
 | Penalty strength | How loud the penalty is relative to the main training signal. | $\lambda$ makes the median penalty-gradient norm a fixed fraction of the cross-entropy gradient norm at the pilot initialization. The fraction is chosen on development NLL. [Calibration code](src/thirdloss/objectives.py) · [Selection records](results/selection) |
 | Flat or wide minimum | A valley where nudging the weights barely hurts. | A region where loss stays within a tolerance of its minimum. Its measured width depends on the weight coordinates. [Hochreiter and Schmidhuber](https://people.idsia.ch/~juergen/fm/node1.html) · [Dinh et al., Definition 1](https://proceedings.mlr.press/v70/dinh17b/dinh17b.pdf#page=2) |
 | Directional width | How far the weights can move along a random line before the loss rises by a fixed amount. | The sum of the two crossing distances along a unit direction on fixed training windows, with the median taken over directions. [Hybrid preregistration](reports/hybrid/preregistration.md) · [Checkpoint measurement design](reports/amendments/checkpoint-flatness.md) |
+| RMS Hessian curvature | The typical size of the bend per weight direction. Upward and downward bends both count. | $\lVert H\rVert_F/\sqrt d$ over the $d$ trainable weights, estimated as $\sqrt{\mathbb E_z\lVert Hz\rVert^2/d}$ by averaging over Rademacher probes $z$ on fixed training windows. Unlike the signed trace, opposite curvatures cannot cancel. [Checkpoint measurement design](reports/amendments/checkpoint-flatness.md) · [Code](src/thirdloss/checkpoint_flatness.py) |
 | Score width | The same test applied to the model’s output scores, so that any predictor can be compared. | The two-sided distance a shared ±r logit bias, with balanced random token signs, can move before NLL rises by the tolerance. [All-model measurement design](reports/amendments/all-model-flatness.md) |
 | AdamW | The standard optimizer, used by every arm. | Adam with decoupled weight decay. [Loshchilov and Hutter](https://arxiv.org/abs/1711.05101) |
 | LoRA adapter | Small trainable add-ons while the large pretrained model stays frozen. | Low-rank updates $W+BA$ to selected weight matrices. The rank and target modules are in the setup table. [Hu et al.](https://arxiv.org/pdf/2106.09685) · [PEFT LoRA](https://huggingface.co/docs/peft/en/package_reference/lora) |
@@ -172,8 +192,6 @@ flowchart TD
 | float32 and float64 | How many digits the computer keeps in each number. | IEEE 754 single and double precision. Adapter derivatives use float64 after a precision check. [Precision amendment](reports/amendments/adapter-precision.md) |
 
 ## Background and motivation
-
-The research background includes flat minima, Hessian measurements and third derivatives in language modeling and other fields. [Original flat-minima paper](https://people.idsia.ch/~juergen/fm/node1.html) · [Hessian regularization in GPT-2](https://arxiv.org/pdf/2306.08553#page=12) · [Hessians in image classification](https://arxiv.org/pdf/2012.03801) · [Third derivatives in language-model training dynamics](https://arxiv.org/pdf/2505.22042) · [Derivative penalties in splines](https://doi.org/10.1007/BFb0086566)
 
 Sepp Hochreiter and Jürgen Schmidhuber proposed that **among models that fit the training data equally well, those in flatter minima may generalize better to unseen data**. In a flat minimum, many nearby weight settings still fit. If some weights can be rounded more coarsely without spoiling the fit, a good predictor can take fewer bits to describe under a fixed encoding. Their minimum-description-length argument links that shorter description to a lower risk of overfitting. [Hochreiter and Schmidhuber, *Flat Minima* (1997), §1](https://people.idsia.ch/~juergen/fm/node1.html)
 
@@ -623,7 +641,7 @@ logs/             local timestamped logs, kept out of Git and mirrored to Huggin
 
 ### Current and planned runs
 
-**Snapshot at 2026-12-08T01:09:54+00:00** · 201/305 experimental milestones complete.
+**Snapshot at 2026-12-08T14:39:34+00:00** · 201/305 experimental milestones complete.
 
 **Recorded activity** · Experiments paused by request. The remaining runs have no scheduled start date.
 

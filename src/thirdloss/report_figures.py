@@ -13,7 +13,7 @@ from matplotlib.figure import Figure
 from matplotlib.image import imread
 from matplotlib.patches import FancyBboxPatch, Rectangle
 
-from .readme_comparisons import PRIMARY, STAGES as STAGE_TITLES, highlights, paired_runs
+from .readme_comparisons import PRIMARY, SHORT, STAGES as STAGE_TITLES, highlights, paired_runs
 from .records import HORIZONS, PAGES
 from .report_records import COLORS, METHODS, REPOSITORY, STAGES, finite
 
@@ -362,6 +362,25 @@ POSTER_TEXT = {
 }
 
 
+def conclusion(study) -> str:
+    """Put each stage's registered test decision into words; the Results panel carries the numbers."""
+    # Interpretations come from analysis.analyze_stage: improved needs Holm p ≤ 0.05, adverse a median interval above zero.
+    phrases = {"improved": "significantly better than", "inconclusive": "not significantly better than", "adverse": "worse than"}
+    lines = []
+    for stage, name in STAGE_TITLES.items():
+        outcome = study["stages"].get(stage, {})
+        if not outcome.get("complete"):
+            lines.append(f"{name}: the registered test is still pending.")
+            continue
+        groups = {}
+        for baseline, stats in outcome["comparisons"].items():
+            groups.setdefault(stats["interpretation"], []).append(SHORT[baseline])
+        parts = [f"{phrases[k]} {' and '.join(groups[k])}" for k in phrases if k in groups]
+        verdict = "supports" if outcome.get("status") == "confirmed" else "does not support"
+        lines.append(f"{name}: third order was {', and '.join(parts)} on test NLL. This {verdict} the preregistered hypothesis.")
+    return "\n".join(lines)
+
+
 def poster(study, path: Path, directory: Path, products: dict) -> None:
     """Lay out the paper as a landscape conference poster from the published figures and generated findings."""
     fig = Figure(figsize=(20, 12.5))
@@ -387,7 +406,10 @@ def poster(study, path: Path, directory: Path, products: dict) -> None:
     y -= _text_block(fig, left, y, POSTER_TEXT["method"], 72, 11.5) + 0.02
     if "paired" in products:
         y = section(left, y, "Paired test differences")
-        _picture(fig, directory / products["paired"], (left, y - 0.15, 0.3, 0.15))
+        _picture(fig, directory / products["paired"], (left, y - 0.12, 0.3, 0.12))
+        y -= 0.135
+    y = section(left, y, "Conclusion")
+    _text_block(fig, left, y, conclusion(study), 72, 11.5)
     y = section(middle, 0.86, "3 · Why third derivatives? Analytic examples")
     _picture(fig, directory / "penalty-directions.png", (middle, y - 0.29, 0.3, 0.29))
     y -= 0.30
