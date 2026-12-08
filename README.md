@@ -100,7 +100,7 @@ For a minibatch $B$ with mean next-token loss $\ell_B(\theta)$ and Hessian $H_B=
 The same computation as a graph. Gated updates take the lower branch. GitHub renders this diagram from its source. [GitHub Mermaid diagrams](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams)
 
 ```mermaid
-flowchart LR
+flowchart TD
   W["Weights θ"] --> CE["Next-token loss ℓ on the batch"]
   CE --> G["Gradient ∇ℓ"]
   W --> LB["Loss ℓ_B on two windows"]
@@ -262,7 +262,7 @@ A same-probe check on pretrained Pythia found that single-precision arithmetic m
 8. **Report and publish.** `thirdloss report` rebuilds this README, figures, poster, paper and explorer. `thirdloss publish` mirrors everything to Hugging Face. [Report code](src/thirdloss/reporting.py) · [Archive code](src/thirdloss/hub_archive.py)
 
 ```mermaid
-flowchart LR
+flowchart TD
   A["Pinned corpora: TinyStories, arXiv abstracts"] --> B["Document splits, tokenizer, overlap audit"]
   B --> C["Pilot seed: strength search, controls, untrained references"]
   C --> D["Strengths selected on development NLL"]
