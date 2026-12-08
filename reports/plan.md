@@ -4,7 +4,7 @@
 
 ## Current evidence
 
-**Snapshot at 2026-12-08T14:39:34+00:00** · 201/305 experimental milestones complete.
+**Snapshot at 2026-12-08T14:47:41+00:00** · 201/305 experimental milestones complete.
 
 **Recorded activity** · Experiments paused by request. The remaining runs have no scheduled start date.
 
