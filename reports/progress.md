@@ -1,6 +1,6 @@
 # Study progress
 
-Updated 2026-12-08T01:01:06+00:00.
+Updated 2026-12-08T01:09:54+00:00.
 
 60 training/control records and 24 final evaluations are complete. This is 70.0% of 120 planned model milestones.
 
@@ -53,7 +53,7 @@ Giving each predictor still missing a measurement one complete native pilot cycl
 
 Across training, references, final tests, hybrid runs and flatness evaluations, **201/305 milestones are complete (65.9%)** and 104 remain. Each milestone has equal weight in this count. Data preparation, software and publications are recorded separately.
 
-Projected remaining machine time is **18.82–19.42 hours**, including model publication and geometry. The original one-week window ended 138.23 hours ago. These are two timing scenarios. They use the recorded pilot rates, whole remaining hybrid seed blocks, the longest primary pilot as a proxy for each remaining secondary pilot, and median or slower diagnostic and release cycles. Machine or network interruptions can extend them. [Cost by task](../results/feasibility/remaining-work.json) · [Observed release times](../results/feasibility/checkpoint-publication-time.json)
+Projected remaining machine time is **18.82–19.42 hours**, including model publication and geometry. The original one-week window ended 138.38 hours ago. These are two timing scenarios. They use the recorded pilot rates, whole remaining hybrid seed blocks, the longest primary pilot as a proxy for each remaining secondary pilot, and median or slower diagnostic and release cycles. Machine or network interruptions can extend them. [Cost by task](../results/feasibility/remaining-work.json) · [Observed release times](../results/feasibility/checkpoint-publication-time.json)
 
 The registered adapter schedules require 518 host derivative calls across unfinished runs. Scaling the pilot by token count alone gives 320. Pricing the scheduled calls at each method’s measured mean changes the forecast by +2.18 hours. The original pre-test feasibility record retains its initial estimate. [Per-arm counts and observed costs](../results/feasibility/remaining-work.json) · [Training gate](../src/thirdloss/windows.py)
 
