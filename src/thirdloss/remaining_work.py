@@ -140,8 +140,11 @@ def remaining_work(project,study,primary,followup,uptime,original_done,original_
                 "hybrid_blocks_left_including_partial":blocks,"replays_left":replays,"remaining_primary_publications":publications,
                 "geometry":counts,"adapter_gate_timing":gate_timing,"scenarios":scenarios})
     low,high=(scenarios[k]["total_hours"] for k in ("typical","slower"))
+    # A negative balance means the planned week since the first training update has already elapsed.
+    week=(f"There are {available:.2f} hours left in the original week." if available>0 else
+          f"The original one-week window ended {-available:.2f} hours ago.")
     text.append(f"Projected remaining machine time is **{low:.2f}–{high:.2f} hours**, including model publication and "
-                f"geometry. There are {available:.2f} hours left in the original week. These are two timing scenarios. "
+                f"geometry. {week} These are two timing scenarios. "
                 "They use the recorded pilot rates, whole remaining hybrid seed blocks, the longest primary pilot as a proxy "
                 "for each remaining secondary pilot, and median or slower diagnostic and release cycles. Machine or network "
                 "interruptions can extend them. [Cost by task](../results/feasibility/remaining-work.json) · "
