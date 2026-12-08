@@ -50,6 +50,10 @@ def test_report_before_first_run_keeps_readme_and_emits_protocol_paper(tmp_path)
     # The geometry examples have exact formulas and can be drawn before any training run.
     assert (tmp_path / "docs" / "figures" / "penalty-directions.png").is_file()
     assert not (tmp_path / "docs" / "figures" / "paired.png").exists()
+    # The shareable summary card and poster explain the protocol even before results exist.
+    assert (tmp_path / "docs" / "figures" / "summary-card.png").is_file()
+    assert (tmp_path / "docs" / "figures" / "poster.png").is_file()
+    assert not (tmp_path / "docs" / "figures" / "dev-gap.gif").exists()
     assert "Related work." in readme.read_text(encoding="utf-8")
     assert "## Reproduction" in readme.read_text(encoding="utf-8")
     assert "AI statement" not in readme.read_text(encoding="utf-8")
@@ -65,3 +69,23 @@ def test_report_before_first_run_keeps_readme_and_emits_protocol_paper(tmp_path)
     appendix = " ".join(reader.pages[-1].extract_text().split())
     assert "λt = max(λt−1, λmax max(0, 1 − ct/c*))" in appendix
     assert "Lprobe(θ ± re) − Lprobe(θ) ≥ δ" in appendix
+
+
+def test_development_gap_animation_uses_matched_confirmatory_checkpoints(tmp_path):
+    """The animated view needs equal-provenance AdamW, trace and third-order runs with shared checkpoints."""
+    from thirdloss.report_figures import build_figures
+    from thirdloss.report_records import study_snapshot as snapshot
+    study = snapshot(tmp_path)
+    study["context"]["stories"]["selection"] = {"ratios": {"third": .01, "trace": .01}}
+    for seed in (1, 2):
+        for offset, method in enumerate(("ce", "trace", "third")):
+            study["runs"].append({
+                "id": f"{seed}-{method}", "stage": "stories", "phase": "confirm", "method": method, "seed": seed,
+                "ratio": .01 if offset else 0., "tokens": 2**24, "status": "complete", "dev_nll": 3. - offset / 100,
+                "initial_trainable_sha256": str(seed), "data_manifest_sha256": "same", "dev_tokens": 256,
+                "events": [{"tokens": t, "dev_nll": 4. - t / 2**25 - offset * seed / 1000} for t in (2**22, 2**23, 2**24)]})
+    products = build_figures(study, tmp_path / "figures")
+    assert products["dev_gap"] == "dev-gap.gif"
+    assert (tmp_path / "figures" / "dev-gap.gif").read_bytes()[:6] == b"GIF89a"
+    assert {"summary_card", "poster"} <= products.keys()
+
