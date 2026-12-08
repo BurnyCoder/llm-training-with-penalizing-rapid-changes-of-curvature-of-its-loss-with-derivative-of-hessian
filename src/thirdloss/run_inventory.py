@@ -150,12 +150,16 @@ def status_lines(study):
     return lines
 
 
+def work_table(study):
+    """Count complete, remaining and planned work in each stage and phase of the run matrix."""
+    return markdown_table([[g["label"],g["done"],g["total"]-g["done"],g["total"]] for g in study["run_inventory"]["groups"]],
+                          ["Work", "Complete", "Remaining", "Planned"])
+
+
 def matrix_markdown(study):
     """List observed and future runs, their separate evaluations, and the source of each completed result."""
     plan = study["run_inventory"]
-    lines = ["## Current evidence and remaining runs", *status_lines(study),
-             markdown_table([[g["label"],g["done"],g["total"]-g["done"],g["total"]] for g in plan["groups"]],
-                            ["Work", "Complete", "Remaining", "Planned"]),
+    lines = ["## Current evidence and remaining runs", *status_lines(study), work_table(study),
              "The final seed-sensitivity analysis follows every model, frozen test and flatness measurement. "
              "[Final analysis](seed-sensitivity.md) · [Measured time remaining](progress.md)"]
     for stage, name in STAGES.items():

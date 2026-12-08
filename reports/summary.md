@@ -10,7 +10,7 @@ The post-hoc copy check found exact passages of at least 50 tokens in 26 of 21,9
 
 TinyStories hybrid follow-up: 23 of 48 full runs and 5 of 8 shared checkpoints complete. Width analysis status is “awaiting eight paired width measurements”. Adaptive was narrower than the fixed ramp in 4 bracket-resolved pairs. Even the most favorable completion of the eight planned pairs gives raw p ≥ 0.63671875. The registered joint width-superiority criterion is unreachable. [Hybrid outcomes](hybrid/results.md)
 
-**Snapshot at 2026-11-26T12:35:20+00:00** · 201/305 experimental milestones complete.
+**Snapshot at 2026-12-08T01:01:06+00:00** · 201/305 experimental milestones complete.
 
 **Recorded activity** · Experiments paused by request. The remaining runs have no scheduled start date.
 

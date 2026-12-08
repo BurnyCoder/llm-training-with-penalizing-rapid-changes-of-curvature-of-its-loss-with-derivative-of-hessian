@@ -1,8 +1,17 @@
 # Third derivatives in language-model training
 
+[Paper (PDF)](reports/paper.pdf) · [Interactive explorer](https://burnycoder.github.io/llm-training-with-penalizing-rapid-changes-of-curvature-of-its-loss-with-derivative-of-hessian/) · [Hugging Face explorer](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer) · [Hugging Face collection](https://huggingface.co/collections/BurnyCoder/third-derivatives-in-language-model-training-6b067fb7d5ae3eca49ebb378) · [Preregistration](reports/preregistration.md) · [Run matrix](reports/planned-runs.md) · [Run ledger](reports/experiments/experiments.md)
+
 Does a language model predict unseen tokens better when training penalizes rapid changes in loss curvature? We test this on a TinyStories decoder trained from scratch and on Pythia-410M attention adapters. A second TinyStories experiment compares a fixed late start with a schedule that increases the penalty as measured curvature falls. [Study design](reports/planned-runs.md)
 
-The research background includes flat minima, Hessian measurements and third derivatives in language modeling and other fields. [Original flat-minima paper](https://people.idsia.ch/~juergen/fm/node1.html) · [Hessian regularization in GPT-2](https://arxiv.org/pdf/2306.08553#page=12) · [Hessians in image classification](https://arxiv.org/pdf/2012.03801) · [Third derivatives in language-model training dynamics](https://arxiv.org/pdf/2505.22042) · [Derivative penalties in splines](https://doi.org/10.1007/BFb0086566)
+- **How it works.** On randomly gated updates, two random ±1 vectors reduce the loss’s third-derivative tensor to one vector. Its squared length estimates the tensor’s total squared size without bias. AdamW minimizes next-token cross-entropy plus a calibrated multiple of that estimate. [How it works](#how-it-works)
+- **Why.** Flat minima, where many nearby weight settings fit equally well, have been linked to better generalization. Earlier work penalized curvature (the Hessian) to reach them. Two minima can share low curvature at the bottom while one steepens much sooner, and third derivatives measure that change. [Background and motivation](#background-and-motivation)
+- **Methods compared.** Ordinary AdamW, a Hessian-trace penalty (the closest earlier method) and the third-order penalty, all with equal training tokens and paired seeds. Controls cover the squared Hessian norm, scrambled gradient signs, trace plus third order, the untrained initial checkpoint and a unigram model. A TinyStories follow-up tests six trace-then-third-order schedules. [Methodology](#methodology)
+- **Novelty.** The squared Frobenius norm, its random-sign sketch and low-rank adapters each have precedents. What is new here is testing this parameter-space objective in causal language-model pretraining and adaptation, with equal-token, method-matched and direction-randomized comparisons. The reviewed literature does not establish a predictive benefit for this combination. [State-of-the-art review](reports/state-of-the-art-review.md)
+- **Features.** A preregistered protocol, exact derivative checks, resumable training, a live dashboard, sealed test sets, flatness probes, and one command that regenerates every table, figure, the poster and the paper from raw records. [Features](#features)
+- **Technologies.** Python 3.12, uv, PyTorch with CUDA, Hugging Face Transformers, PEFT and Hub, SciPy, Matplotlib and ReportLab. [Technologies](#technologies)
+
+![One-image summary of the study: the question, the third-order penalty, and which registered comparisons were supported, not supported or still pending](docs/figures/summary-card.png)
 
 <!-- READOUT:START -->
 
@@ -10,16 +19,46 @@ The research background includes flat minima, Hessian measurements and third der
 
 **Lower next-token loss (NLL) is better** because the model assigns more probability to the tokens that actually came next. **Higher top-1 accuracy is better** because the model’s first guess is correct more often. Higher speed means more training targets per second. Lower peak memory uses fewer resources.
 
+### What works and what doesn't
+
+✅ supported by its registered test or check · ❌ not supported, or a cost · ⏳ awaiting data · ➖ descriptive, without a registered decision
+
+- ❌ **TinyStories pretraining · vs AdamW** · Third order had lower test NLL in 4/8 paired seeds (median difference +0.000028 nats/token, Holm p = 0.63672). Not a significant improvement.
+- ✅ **TinyStories pretraining · vs Hessian trace** · Third order had lower test NLL in 8/8 paired seeds (median difference -0.000222 nats/token, Holm p = 0.00781). Significant after Holm correction.
+- ❌ **TinyStories pretraining · registered hypothesis** · The registered test of superiority over both baselines was inconclusive. The preregistered hypothesis requires lower test NLL than both baselines.
+- ⏳ **Pythia-410M adapters · test pending** · Awaiting paired test results (4 of 8 full-horizon training triplets). On the full development split so far (4/8 seeds), third-order NLL was 0.000080 higher than AdamW and 0.000162 higher than Hessian trace.
+- ❌ **Compute cost** · Throughput includes the derivative probes. TinyStories pretraining: 69.4% slower than AdamW; at equal training time its fixed-window development NLL was 0.47247 higher. Pythia-410M adapters: 92.4% slower than AdamW; at equal training time its fixed-window development NLL was 0.12743 higher.
+- ❌ **TinyStories hybrid schedules** · Curvature-dependent vs fixed late ramp, 4/8 paired seeds. Adaptive development NLL was 0.000203 lower. It retained 0.0542 less directional width after the switch. Median final widths were 13.103 (adaptive) and 13.159 (fixed). The registered width-superiority criterion can no longer be met. Whether more width improves prediction is unknown.
+- ➖ **Flatness of the trained weights** · Third order had the largest median directional width in 2 of 2 model families (see Flatness at a glance). This secondary measurement was added after the pilot results, no superiority claim uses it, and its relation to held-out prediction is unknown.
+- ➖ **Controls and ablations (pilot seed only)** · TinyStories pretraining: third-order development NLL was 0.001749 lower than Squared Hessian, 0.000322 lower than Scrambled signs, 0.000241 lower than Trace + third; Pythia-410M adapters: third-order development NLL was 0.000342 higher than Squared Hessian, 0.000051 higher than Scrambled signs, 0.000034 lower than Trace + third. One seed per arm supports no significance test.
+- ✅ **Sanity check against untrained references** · Every trained run reached lower development NLL than both the unigram and the initial checkpoint. TinyStories pretraining: smallest margin 2.105654 nats/token over 57 trained runs; Pythia-410M adapters: smallest margin 0.135362 nats/token over 22 trained runs.
+
 | Model and split | Matched evidence | Third-order NLL vs AdamW<br>↓ Lower is better | Third-order NLL vs trace<br>↓ Lower is better | Speed vs AdamW<br>↑ Higher is better |
 | --- | --- | --- | --- | --- |
 | TinyStories pretraining · test | 8/8 full-budget seeds | 0.000028 higher | 0.000222 lower | 69.4% slower |
 | Pythia-410M adapters · dev | 4/8 full-budget seeds | 0.000080 higher | 0.000162 higher | 92.4% slower |
 
-**Adaptive vs fixed-ramp hybrid** · 4/8 paired seeds. Adaptive development NLL was 0.000203 lower. It retained 0.0542 less directional width after the switch. Median final widths were 13.103 (adaptive) and 13.159 (fixed). Whether more width improves prediction is unknown.
-
-**TinyStories pretraining** · The registered test of superiority over both baselines was inconclusive. Third order had lower test NLL in 4/8 pairs against AdamW (Holm p = 0.63672) and 8/8 against Hessian trace (Holm p = 0.00781). **Pythia-410M adapters** · Awaiting paired test results (4 of 8 full-horizon training triplets).
-
 [Side-by-side scores, accuracy, speed and memory](#side-by-side-comparisons) · [Flatness by variant and baseline](#all-variants-and-baselines) · [Live explorer](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer) · [Paired tests and intervals](reports/summary.md)
+
+![Paired test differences: one dot per seed, with the median and its interval](docs/figures/paired.png)
+
+![Animated paired development-loss gap during training](docs/figures/dev-gap.gif)
+
+*Animation: third-order minus baseline fixed-window development NLL for each matched seed (thin lines) and their median (bold) as training proceeds. Below zero favors third order. This post hoc view of the recorded checkpoints is descriptive and is not the registered test.*
+
+### One concrete example
+
+**TinyStories pretraining · same prompt, seed 1**
+
+| Source | Text |
+| --- | --- |
+| **Prompt** · model input | <samp>Once upon a time, there was a clever little dog named Max. Max loved</samp> |
+| **Reference** · actual dev continuation | <samp> to run and play with his friends in the park. One day, Max was running very fast when he fell and hurt his knee.<br><br>Max went to his friend, the wise old owl,</samp> |
+| [AdamW](results/stories-confirm-s01-ce-r00/samples.jsonl) | <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> |
+| [Hessian trace](results/stories-confirm-s01-trace-r01/samples.jsonl) | <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> |
+| [Third order](results/stories-confirm-s01-third-r01/samples.jsonl) | <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> |
+
+All model continuations are character-identical. Each was sampled at temperature 0.8 with sampling seed 7401.
 
 ### Flatness at a glance
 
@@ -38,19 +77,103 @@ These medians compare the same seeds and training windows within each model fami
 
 The post-hoc copy check found exact passages of at least 50 tokens in 26 of 21,990 test stories. At the registered training horizon, the sampled windows contained such passages from 3–11 test stories per seed. The archived test losses cover the whole split. Their sensitivity to removing these stories is unknown. On 32,768 training targets the batch-size benchmark recorded 13,185 correct at batch 2 and 13,184 at batch 16. The aggregate counts leave token-by-token prediction agreement undetermined. [Independent scientific audit](reports/reviews/independent-scientific-audit.md)
 
-### Current and planned runs
-
-**Snapshot at 2026-11-26T12:35:20+00:00** · 201/305 experimental milestones complete.
-
-**Recorded activity** · Experiments paused by request. The remaining runs have no scheduled start date.
-
-**First run on resumption** · Research abstracts · Third derivative · confirm seed 5 (1%).
-
-The measured remaining-time scenarios are 18.82–19.42 machine-hours.
-
-[Finished, active and planned experiments](reports/planned-runs.md#current-evidence-and-remaining-runs) · [Live measurements](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer)
-
 <!-- READOUT:END -->
+
+## The whole study on one poster
+
+![Conference-style poster of the study: question, method, analytic examples, protocol, limitations, reproduction commands and every headline result](docs/figures/poster.png)
+
+*`uv run --locked thirdloss report` regenerates the poster, the summary card above and every number in this README from the raw run records.*
+
+## How it works
+
+### In plain terms
+
+Training a language model means adjusting millions of numbers, its **weights**, so that it guesses the next word better. Picture the training loss as a landscape over all possible weight settings. Training walks downhill into a valley. In some valleys the model keeps working when its weights are nudged a little. In others a small nudge ruins it. Earlier work penalized how sharply the valley bends, its **curvature**. This project penalizes how fast that curvature **changes** as you move around, which is what third derivatives measure. A valley whose walls bend gently, and stay gentle, should tolerate larger nudges. Whether that helps the model predict text it has never seen is an empirical question. The study therefore compares the penalty with ordinary training and with the earlier curvature penalty on the same data, starting weights and token budgets. The pass/fail rule was written down before any results existed.
+
+### For experts
+
+For a minibatch $B$ with mean next-token loss $\ell_B(\theta)$ and Hessian $H_B=\nabla_\theta^2\ell_B$, the third-order arm draws independent Rademacher vectors $u,v$ and computes $r=\nabla_\theta(v^\top H_B u)$ with two nested Hessian-vector products. Because $\mathbb E[uu^\top]=\mathbb E[vv^\top]=I$, the estimate $\widehat P_B=\lVert r\rVert_2^2$ satisfies $\mathbb E[\widehat P_B]=\sum_{ijk}(\partial_i\partial_j\partial_k\ell_B)^2=\lVert\nabla_\theta^3\ell_B\rVert_F^2$, including mixed partials. PyTorch differentiates $\widehat P_B$ once more, a fourth-derivative contribution, and AdamW receives $\nabla\ell+\lambda\nabla\widehat P_B$ on randomly gated updates, rescaled by the inverse gate probability. Each stage fixes $\lambda$ as a chosen fraction times the median, over probe draws at the pilot initialization, of $\lVert\nabla\ell\rVert/\lVert\nabla\widehat P_B\rVert$. The fraction is selected on development NLL. The trace comparator penalizes $u^\top H_B u$, Hutchinson’s trace estimator. [Random-vector norm and trace estimators](https://arxiv.org/pdf/2004.06433) TinyStories trains every weight of a small decoder from scratch, and Pythia-410M trains only LoRA factors with derivatives in float64. The primary endpoint is held-out test NLL after equal training tokens, decided by paired one-sided sign tests over seeds with Holm correction against both baselines. [Derivation and training update](docs/third-derivative-penalty.md#the-actual-training-update) · [Penalty code](src/thirdloss/penalties.py) · [Objective code](src/thirdloss/objectives.py) · [Decision rule](reports/preregistration.md)
+
+![Parameter-space computation graph](docs/figures/architecture.png)
+
+The same computation as a graph. Gated updates take the lower branch. GitHub renders this diagram from its source. [GitHub Mermaid diagrams](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams)
+
+```mermaid
+flowchart TD
+  W["Weights θ"] --> CE["Next-token loss ℓ on the batch"]
+  CE --> G["Gradient ∇ℓ"]
+  W --> LB["Loss ℓ_B on two windows"]
+  LB --> HU["Hessian-vector product Hu = ∇(∇ℓ_Bᵀu)"]
+  U["Random signs u"] --> HU
+  HU --> R["r = ∇(vᵀHu)"]
+  V["Random signs v"] --> R
+  R --> P["P̂ = ‖r‖², mean = ‖∇³ℓ_B‖²_F"]
+  P --> GP["∇P̂ (fourth derivatives)"]
+  G --> SUM["∇ℓ + λ·∇P̂ / gate probability"]
+  GP --> SUM
+  SUM --> AD["Gradient clipping + AdamW"]
+  AD --> W
+```
+
+## Features
+
+- **Preregistered design.** The hypotheses, primary metric, analysis plan, falsification rule and run matrix were committed before model execution. Later changes are dated amendments. [Preregistration](reports/preregistration.md) · [Amendments](reports/amendments) · [Hybrid preregistration](reports/hybrid/preregistration.md)
+- **Exact derivative checks.** `thirdloss verify` compares the sketched penalty and its gradient with dense calculations. A SymPy script reproduces the worked examples. [Numerical verification](results/verification) · [Worked examples](docs/third-derivative-penalty.md#a-direct-calculation-beside-an-all-plus-probe)
+- **Paired, leakage-controlled data.** Pinned corpus revisions, document-level splits, a training-only tokenizer, an overlap audit and test splits that open only after a digest-bound freeze. [Corpus preparation](docs/data.md)
+- **Resumable training.** Checkpoints hold the weights, AdamW state, random state and data cursor. Rerunning the same command after a crash or restart continues the run. [Runbook](docs/runbook.md#load-a-published-checkpoint)
+- **Live monitoring.** A local dashboard and two public explorers show loss, accuracy, curvature estimates and samples during training. [Explorer](https://burnycoder.github.io/llm-training-with-penalizing-rapid-changes-of-curvature-of-its-loss-with-derivative-of-hessian/) · [Hugging Face Space](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer)
+- **Flatness probes.** Directional weight width, common output-score width and Hessian probes for every arm, control and reference. [Flatness ledger](reports/flatness.md)
+- **One-command reporting.** `thirdloss report` rewrites the generated README sections, figures, animation, summary card, poster, paper, ledgers and explorer data from `results/`.
+- **Public, verifiable archive.** `thirdloss publish` mirrors code, data, weights, restart states and logs to Hugging Face. `thirdloss audit-hub` and `thirdloss audit-science` re-check them. [Study archive](https://huggingface.co/BurnyCoder/thirdloss-study) · [Independent audit](reports/reviews/independent-scientific-audit.md)
+
+## Technologies
+
+| Purpose | Technology |
+|---|---|
+| Environment | Python 3.12 and [uv](https://docs.astral.sh/uv/), with every version pinned in [`uv.lock`](uv.lock) |
+| Training and higher-order derivatives | [PyTorch](https://pytorch.org/) `torch.autograd.grad` with `create_graph=True` on the CUDA 13.2 wheel ([pyproject.toml](pyproject.toml)) |
+| Pretrained model and adapters | [Transformers](https://huggingface.co/docs/transformers) for Pythia-410M and [PEFT](https://huggingface.co/docs/peft) LoRA |
+| Data and tokenization | [Hugging Face Hub](https://huggingface.co/docs/huggingface_hub), [tokenizers](https://huggingface.co/docs/tokenizers), [PyArrow](https://arrow.apache.org/docs/python/) and [safetensors](https://huggingface.co/docs/safetensors) |
+| Statistics | Exact sign tests, Holm adjustment and order-statistic intervals in [analysis.py](src/thirdloss/analysis.py), with [SciPy](https://scipy.org/) |
+| Figures, animation, poster and paper | [Matplotlib](https://matplotlib.org/) with [Pillow](https://pillow.readthedocs.io/) for the GIF, and [ReportLab](https://docs.reportlab.com/) for the PDF |
+| Explorer | Static HTML and JavaScript on GitHub Pages and a Hugging Face Space ([docs/index.html](docs/index.html)) |
+| Tests | [pytest](https://docs.pytest.org/) and [pypdf](https://pypdf.readthedocs.io/) |
+
+## Glossary
+
+| Term | In plain language | Technical meaning and source |
+|---|---|---|
+| Next-token loss (NLL) | How surprised the model is by the word that actually came next. Lower is better. | Mean $-\log p(x_t\mid x_{<t})$ in nats per target token. [Hugging Face perplexity guide](https://huggingface.co/docs/transformers/perplexity) |
+| Perplexity | Roughly how many equally likely next tokens the model is choosing between. | $\exp(\text{NLL})$, computed per run before taking medians. Compare only within one tokenizer. [Hugging Face perplexity guide](https://huggingface.co/docs/transformers/perplexity) |
+| Top-1 accuracy | How often the model’s first guess is right. | Fraction of targets whose highest-probability token is the actual next token. |
+| Gradient | Which way is downhill for the loss. | $\nabla_\theta\ell$, the first derivatives with respect to every trainable weight. [Notation](docs/third-derivative-penalty.md#what-gets-differentiated) |
+| Hessian (curvature) | How sharply the loss bends. | $H=\nabla_\theta^2\ell$, the matrix of second derivatives. [Notation](docs/third-derivative-penalty.md#what-gets-differentiated) |
+| Hessian trace | The average bend over all directions. | $\sum_i H_{ii}$, estimated as $u^\top Hu$ with random signs $u$. This is the comparator penalty. [Liu, Yu and Lin, §§3.2–3.3](https://arxiv.org/pdf/2208.05924#page=3) |
+| Third derivative | How quickly the bend itself changes as the weights move. | $T_{ijk}=\partial_i H_{jk}$, the tensor $\nabla_\theta^3\ell$. [Notation](docs/third-derivative-penalty.md#what-gets-differentiated) |
+| Squared Frobenius norm | The total size of all those changes, counting increases and decreases alike. | $\sum_{ijk}T_{ijk}^2$, including mixed partials between different weights. [Notation](docs/third-derivative-penalty.md#what-gets-differentiated) |
+| Random-sign estimator | Two random ±1 probes measure that total without listing every entry. | $r=\nabla_\theta(v^\top Hu)$ with independent Rademacher $u,v$ gives $\mathbb E\lVert r\rVert^2=\lVert T\rVert_F^2$. [Derivation](docs/third-derivative-penalty.md#why-two-independent-sign-vectors-work-for-any-smooth-loss) · [Bujanović and Kressner](https://arxiv.org/pdf/2004.06433) |
+| Hessian-vector product | Measures the bend along one direction without building the whole matrix. | $Hu=\nabla_\theta(g^\top u)$ by differentiating the gradient again. [Pearlmutter (1994)](https://doi.org/10.1162/neco.1994.6.1.147) · [PyTorch `autograd.grad`](https://docs.pytorch.org/docs/stable/generated/torch.autograd.grad.html) |
+| Penalty strength | How loud the penalty is relative to the main training signal. | $\lambda$ makes the median penalty-gradient norm a fixed fraction of the cross-entropy gradient norm at the pilot initialization. The fraction is chosen on development NLL. [Calibration code](src/thirdloss/objectives.py) · [Selection records](results/selection) |
+| Flat or wide minimum | A valley where nudging the weights barely hurts. | A region where loss stays within a tolerance of its minimum. Its measured width depends on the weight coordinates. [Hochreiter and Schmidhuber](https://people.idsia.ch/~juergen/fm/node1.html) · [Dinh et al., Definition 1](https://proceedings.mlr.press/v70/dinh17b/dinh17b.pdf#page=2) |
+| Directional width | How far the weights can move along a random line before the loss rises by a fixed amount. | The sum of the two crossing distances along a unit direction on fixed training windows, with the median taken over directions. [Hybrid preregistration](reports/hybrid/preregistration.md) · [Checkpoint measurement design](reports/amendments/checkpoint-flatness.md) |
+| Score width | The same test applied to the model’s output scores, so that any predictor can be compared. | The two-sided distance a shared ±r logit bias, with balanced random token signs, can move before NLL rises by the tolerance. [All-model measurement design](reports/amendments/all-model-flatness.md) |
+| AdamW | The standard optimizer, used by every arm. | Adam with decoupled weight decay. [Loshchilov and Hutter](https://arxiv.org/abs/1711.05101) |
+| LoRA adapter | Small trainable add-ons while the large pretrained model stays frozen. | Low-rank updates $W+BA$ to selected weight matrices. The rank and target modules are in the setup table. [Hu et al.](https://arxiv.org/pdf/2106.09685) · [PEFT LoRA](https://huggingface.co/docs/peft/en/package_reference/lora) |
+| Pilot, development and test | Practice runs, a tuning set and a sealed final exam. | A pilot seed selects strengths on the development split. Test documents are scored only after every confirmatory checkpoint is frozen. [Preregistration](reports/preregistration.md) · [Document splits](docs/data.md) |
+| Paired seeds | Every method gets the same starting weights and data order, so differences come from the method. | Within a seed, arms share the initialization, document order and derivative gates. The analysis uses within-seed differences. [Preregistration](reports/preregistration.md) |
+| Sign test | Counts how many seeds favored the method. | An exact one-sided binomial test of the number of favorable paired differences among non-tied pairs. [SciPy `binomtest`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.binomtest.html) · [Implementation](src/thirdloss/analysis.py) |
+| Holm correction | Raises the bar because two comparisons are tested at once. | Step-down family-wise error control over the two baselines. Success requires an adjusted p ≤ 0.05 against both. [R `p.adjust`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html) |
+| Median interval | The range of plausible typical differences across seeds. | A symmetric order-statistic confidence interval for the median paired difference. [NIST TN 2119, eq. 30](https://nvlpubs.nist.gov/nistpubs/TechnicalNotes/NIST.TN.2119.pdf#page=41) |
+| Preregistration | Writing down the plan and the pass/fail rule before seeing results. | Hypotheses, primary metric, analysis and falsification criteria committed before model execution. [Protocol](reports/preregistration.md) · [Nosek et al.](https://doi.org/10.1073/pnas.1708274114) |
+| Equal-time NLL | Who is ahead when every method gets the same training time. | The last fixed-window development score at or before the fastest arm’s finish time in each seed. [Timing definitions](reports/summary.md) |
+| Controls | Variants that check whether a change comes from the specific idea. | Squared Hessian norm $\lVert Hu\rVert^2$, scrambled signs on the finished penalty gradient, trace plus third order, the untrained initial checkpoint and a unigram frequency model. [Comparator code](src/thirdloss/penalties.py) · [Planned runs](reports/planned-runs.md) |
+| Hybrid schedules | Start with the curvature penalty and add the third-order penalty later. | TinyStories arms: adaptive (strength rises as measured curvature falls), fixed late ramp, another seed’s replayed schedule, trace only, stronger trace and an always-on hybrid. [Hybrid preregistration](reports/hybrid/preregistration.md) |
+| float32 and float64 | How many digits the computer keeps in each number. | IEEE 754 single and double precision. Adapter derivatives use float64 after a precision check. [Precision amendment](reports/amendments/adapter-precision.md) |
+
+## Background and motivation
+
+The research background includes flat minima, Hessian measurements and third derivatives in language modeling and other fields. [Original flat-minima paper](https://people.idsia.ch/~juergen/fm/node1.html) · [Hessian regularization in GPT-2](https://arxiv.org/pdf/2306.08553#page=12) · [Hessians in image classification](https://arxiv.org/pdf/2012.03801) · [Third derivatives in language-model training dynamics](https://arxiv.org/pdf/2505.22042) · [Derivative penalties in splines](https://doi.org/10.1007/BFb0086566)
 
 Sepp Hochreiter and Jürgen Schmidhuber proposed that **among models that fit the training data equally well, those in flatter minima may generalize better to unseen data**. In a flat minimum, many nearby weight settings still fit. If some weights can be rounded more coarsely without spoiling the fit, a good predictor can take fewer bits to describe under a fixed encoding. Their minimum-description-length argument links that shorter description to a lower risk of overfitting. [Hochreiter and Schmidhuber, *Flat Minima* (1997), §1](https://people.idsia.ch/~juergen/fm/node1.html)
 
@@ -90,9 +213,70 @@ In the language models, an active update measures curvature change for the next-
 
 Two independent random sign vectors estimate the squared Frobenius norm of the minibatch third derivative, including mixed partials between different weights. [Estimator derivation](docs/third-derivative-penalty.md#why-two-independent-sign-vectors-work-for-any-smooth-loss) · [Duchon](https://doi.org/10.1007/BFb0086566) · [Bujanović and Kressner](https://arxiv.org/pdf/2004.06433)
 
+## Methodology
+
+### Models, data and budgets
+
+Each value comes from the recorded run configurations and corpus manifests.
+
+<!-- SETUP:START -->
+
+| Setting | TinyStories pretraining | Pythia-410M adapters |
+| --- | --- | --- |
+| Model | Decoder-only Transformer trained from scratch: 4 layers, width 192, 4 heads, gated SiLU MLP width 512, RMSNorm, rotary attention, context 128 | [Pythia-410M](https://huggingface.co/EleutherAI/pythia-410m/tree/9879c9b5f8bea9051dcb0e68dff21493d67e9d4f) with a frozen backbone and LoRA rank 8, alpha 16 on `query_key_value` |
+| Trainable parameters | 2,557,632 | 786,432 |
+| Corpus | [roneneldan/TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories/tree/f54c09fd23315a6f9c86f9dc80f725de7d8f9c64) | [common-pile/arxiv_abstracts_filtered](https://huggingface.co/datasets/common-pile/arxiv_abstracts_filtered/tree/dc1ceab4755eb037ec61e49cf1350dab7ceee6e7) |
+| Documents (train / dev / test) | 154,766 / 3,106 / 21,990 | 77,181 / 21,115 / 20,199 |
+| Tokens (train / dev / test) | 35,478,911 / 715,644 / 4,884,131 | 18,617,236 / 5,124,072 / 4,912,988 |
+| Training targets per run (pilot / full) | 2,097,152 / 16,777,216 | 65,536 / 524,288 |
+| Batch | 32 windows × 128 tokens | 8 windows × 128 tokens |
+| Penalty strengths tried / selected | 1%, 3%, 10% / third 1%, trace 1% | 1%, 3%, 10% / third 1%, trace 1% |
+| Paired confirmation seeds | 8 | 8 |
+| Third-order derivative arithmetic | float32 on cuda | float64 on cpu |
+| Hardware and software | NVIDIA GeForce RTX 5070 Laptop GPU · PyTorch 2.15.0+cu132 | NVIDIA GeForce RTX 5070 Laptop GPU · PyTorch 2.15.0+cu132 |
+
+<!-- SETUP:END -->
+
+The pipeline pins the source texts, splits by document, learns the stories tokenizer using training documents, and freezes the evaluation definition. Identical initializations and document orders pair the competing objectives. The smaller model trains all weights. The pretrained model trains only attention adapters. Examine both improvement and deterioration across seeds and both computational budgets. [TinyStories](https://arxiv.org/pdf/2305.07759) · [Pythia](https://huggingface.co/EleutherAI/pythia-410m) · [Common Pile](https://huggingface.co/datasets/common-pile/arxiv_abstracts_filtered) · [LoRA](https://arxiv.org/pdf/2106.09685)
+
+### Evaluation and statistics
+
+- **Primary endpoint.** Next-token NLL on the sealed test split after equal training tokens, for third order against ordinary AdamW and against the Hessian trace. The hypothesis is supported only if third order is lower than both baselines with Holm-adjusted one-sided sign tests at p ≤ 0.05 over the paired seeds. [Preregistration](reports/preregistration.md)
+- **Secondary and descriptive measures.** Development NLL during training, perplexity, top-1 accuracy, equal-time NLL, training speed, peak memory, flatness probes and same-prompt samples. These carry no registered decision. [Flatness ledger](reports/flatness.md) · [Summary tables](reports/summary.md)
+- **Hybrid follow-up.** Paired directional-width and development-NLL contrasts with their own registered decision rule. [Hybrid preregistration](reports/hybrid/preregistration.md)
+- **Seed sensitivity.** A final analysis of the spread across seeds and leave-one-seed-out medians. [Seed sensitivity](reports/seed-sensitivity.md)
+
 The protocol and run matrix were published before model execution. The scores, comparisons and continuations below are regenerated from each run’s raw records. [Preregistration](reports/preregistration.md) · [Run matrix](reports/planned-runs.md) · [Literature](reports/literature-review.md) · [State of the art](reports/state-of-the-art-review.md) · [Progress](reports/progress.md)
 
 A same-probe check on pretrained Pythia found that single-precision arithmetic materially changed the third-order training gradient. The first adapter pilot is archived as a numerical diagnostic. The corrected adapter arms evaluate derivatives in double precision while ordinary training and prediction use the GPU. [Pre-test precision amendment](reports/amendments/adapter-precision.md) · [Full-model numerical checks](results/verification)
+
+## What happens when you run the study
+
+1. **Prepare.** Download the pinned corpus revisions, split them by document, learn the TinyStories tokenizer on training documents, pack the tokens and audit cross-split overlap. [Corpus preparation](docs/data.md)
+2. **Verify.** `thirdloss verify` checks the sketched penalty and its gradient against dense calculations before any training. [Verification records](results/verification)
+3. **Pilot.** On one seed per stage, calibrate the penalty scale on training data, then train AdamW, the trace and third-order arms at each candidate strength, and score the untrained references. [Training loop](src/thirdloss/train.py)
+4. **Select and control.** Choose strengths by full development NLL, project the remaining compute, then train the squared-Hessian, scrambled-sign and combined controls. [Selection records](results/selection) · [Feasibility](results/feasibility)
+5. **Confirm.** Train AdamW, trace and third order on every paired full-budget seed. Each finished run writes `config.json`, `events.jsonl`, `summary.json` and `samples.jsonl` under `results/` and regenerates the reports. [Per-run ledger](reports/experiments/experiments.md)
+6. **Freeze and test.** Bind all confirmatory checkpoints, coefficients and the split by digest, then open and score the sealed test split once. [Study orchestration](src/thirdloss/study.py)
+7. **Follow up.** Run the TinyStories hybrid schedules, measure checkpoint flatness, and finish with the seed-sensitivity analysis. [Hybrid code](src/thirdloss/hybrid.py) · [Flatness code](src/thirdloss/checkpoint_flatness.py)
+8. **Report and publish.** `thirdloss report` rebuilds this README, figures, poster, paper and explorer. `thirdloss publish` mirrors everything to Hugging Face. [Report code](src/thirdloss/reporting.py) · [Archive code](src/thirdloss/hub_archive.py)
+
+```mermaid
+flowchart TD
+  A["Pinned corpora: TinyStories, arXiv abstracts"] --> B["Document splits, tokenizer, overlap audit"]
+  B --> C["Pilot seed: strength search, controls, untrained references"]
+  C --> D["Strengths selected on development NLL"]
+  D --> E["Paired full-budget seeds: AdamW, trace, third order"]
+  E --> F["Digest-bound freeze"]
+  F --> G["Sealed test split scored once"]
+  G --> H["Paired sign tests with Holm correction"]
+  C --> I["TinyStories hybrid schedules"]
+  E --> J["Checkpoint flatness probes"]
+  H --> K["thirdloss report: README, figures, poster, paper, explorer"]
+  I --> K
+  J --> K
+  K --> L["GitHub and Hugging Face"]
+```
 
 <!-- RESULTS:START -->
 
@@ -147,6 +331,8 @@ Peak host memory (lower uses less RAM) was AdamW 14.04 GiB, Hessian trace 14.04 
 Awaiting paired test results (4 of 8 full-horizon training triplets).
 
 The equal-time row uses the last available fixed-window development score at or before the fastest run’s finish time in each seed. Full-split NLL uses every development target. Training speed includes regularizer probes. Adapter derivatives use CPU float64 with one GPU reserved. [Timing definitions and checkpoint lags](reports/summary.md)
+
+![Fixed-window development NLL during training for every stage and phase](docs/figures/curves.png)
 
 ### Flatness of the trained checkpoints
 
@@ -281,6 +467,8 @@ Each row uses seeds that finished both arms. Width changes use bracket midpoints
 
 **Registered width decision** · Awaiting eight paired width measurements. Adaptive was narrower than the fixed ramp in 4 bracket-resolved pairs. Even the most favorable completion of the eight planned pairs gives raw p ≥ 0.63671875. The registered joint width-superiority criterion is unreachable. [Numerical bounds, training fit and paired differences](reports/hybrid/results.md)
 
+![Directional width by TinyStories arm and seed](docs/figures/hybrid_width.png)
+
 **Training diagnostics have no established better direction for held-out prediction.** A smaller derivative penalty meets its training objective more closely. The raw Hessian trace, third-derivative estimate, gradient norm and penalty strength describe the training process. Their predictive value is assessed separately by held-out NLL. [Objectives and endpoints](reports/preregistration.md)
 
 <details><summary>Squared-Hessian, scrambled-gradient, combined and untrained controls</summary>
@@ -316,55 +504,74 @@ Each row uses seeds that finished both arms. Width changes use bracket midpoints
 
 ### Same-prompt continuations
 
-Each panel shows the first saved prompt and full continuations from the lowest matched seed. These examples have no quality rating. The method names link to the raw generations.
-
-<details><summary>TinyStories pretraining · same prompt, seed 1</summary>
-
-**Prompt** <samp>Once upon a time, there was a clever little dog named Max. Max loved</samp>
-
-| [AdamW](results/stories-confirm-s01-ce-r00/samples.jsonl) | [Hessian trace](results/stories-confirm-s01-trace-r01/samples.jsonl) | [Third order](results/stories-confirm-s01-third-r01/samples.jsonl) |
-| --- | --- | --- |
-| <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> | <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> | <samp> to play on the swings and swing in the snow. One day, Max went to the park with his mom and daddy.<br><br>While they were playing, Max found a big hole in the mail</samp> |
-
-</details>
+Each panel shows the first saved prompt, the text that actually followed it in the held-out document, and full continuations from the lowest matched seed. These examples have no quality rating. The method names link to the raw generations. The first primary example is open in [One concrete example](#one-concrete-example).
 
 <details><summary>Pythia-410M adapters · same prompt, seed 1</summary>
 
-**Prompt** <samp>One of the central objectives of contemporary neuroimaging research is to<br>create predictive models</samp>
+| Source | Text |
+| --- | --- |
+| **Prompt** · model input | <samp>One of the central objectives of contemporary neuroimaging research is to<br>create predictive models</samp> |
+| **Reference** · actual dev continuation | <samp> that can disentangle the connection between patterns<br>of functional connectivity across the entire brain and various behavioral<br>traits. Previous studies have shown that models trained to predict behavioral<br>features from the individual&#x27;s functional</samp> |
+| [AdamW](results/abstracts-confirm-s01-ce-r00/samples.jsonl) | <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> |
+| [Hessian trace](results/abstracts-confirm-s01-trace-r01-fp64/samples.jsonl) | <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> |
+| [Third order](results/abstracts-confirm-s01-third-r01-fp64/samples.jsonl) | <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> |
 
-| [AdamW](results/abstracts-confirm-s01-ce-r00/samples.jsonl) | [Hessian trace](results/abstracts-confirm-s01-trace-r01-fp64/samples.jsonl) | [Third order](results/abstracts-confirm-s01-third-r01-fp64/samples.jsonl) |
-| --- | --- | --- |
-| <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> | <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> | <samp> that will accurately predict the behavior of<br>neuropsychiatric disorders. We hypothesize that the more accurate prediction of<br>behavior based on the nervous system anatomy, the better the prediction<br>precision for clinical diagnosis</samp> |
+All model continuations are character-identical. Each was sampled at temperature 0.8 with sampling seed 7401.
 
 </details>
 
 <details><summary>TinyStories hybrid schedules · same prompt, seed 21</summary>
 
-**Prompt** <samp>Once upon a time, there was a clever little dog named Max. Max loved</samp>
-
-| [Adaptive](results/stories-hybrid-s21-adaptive-r01/samples.jsonl) | [Fixed ramp](results/stories-hybrid-s21-late-r01/samples.jsonl) |
+| Source | Text |
 | --- | --- |
-| <samp> to play on the swings and slide. His owner liked to run and play outside. Lily was happy to see his dog and play.<br><br>One day, Max found a big hole in his house</samp> | <samp> to play on the swings and slide. His owner liked to run and play outside. Lily was happy to see his dog and play.<br><br>One day, Max found a big hole in his mail</samp> |
+| **Prompt** · model input | <samp>Once upon a time, there was a clever little dog named Max. Max loved</samp> |
+| **Reference** · actual dev continuation | <samp> to run and play with his friends in the park. One day, Max was running very fast when he fell and hurt his knee.<br><br>Max went to his friend, the wise old owl,</samp> |
+| [Adaptive](results/stories-hybrid-s21-adaptive-r01/samples.jsonl) | <samp> to play on the swings and slide. His owner liked to run and play outside. Lily was happy to see his dog and play.<br><br>One day, Max found a big hole in his house</samp> |
+| [Fixed ramp](results/stories-hybrid-s21-late-r01/samples.jsonl) | <samp> to play on the swings and slide. His owner liked to run and play outside. Lily was happy to see his dog and play.<br><br>One day, Max found a big hole in his mail</samp> |
+
+The 2 model continuations contain 2 distinct texts. Each was sampled at temperature 0.8 with sampling seed 7401.
 
 </details>
 
-Seed sensitivity is the final stage, after both primary test evaluations, all hybrid replications and checkpoint flatness. [Final seed-sensitivity report](reports/seed-sensitivity.md)
+<details><summary>TinyStories pretraining · pilot arms, ablations and untrained controls · same prompt, seed 0</summary>
 
-[Explore the results](https://burnycoder.github.io/llm-training-with-penalizing-rapid-changes-of-curvature-of-its-loss-with-derivative-of-hessian/) · [Hugging Face explorer](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer) · [Hugging Face collection](https://huggingface.co/collections/BurnyCoder/third-derivatives-in-language-model-training-6b067fb7d5ae3eca49ebb378) · [Paper](reports/paper.pdf) · [Run ledger](reports/experiments/experiments.md)
+| Source | Text |
+| --- | --- |
+| **Prompt** · model input | <samp>Once upon a time, there was a clever little dog named Max. Max loved</samp> |
+| **Reference** · actual dev continuation | <samp> to run and play with his friends in the park. One day, Max was running very fast when he fell and hurt his knee.<br><br>Max went to his friend, the wise old owl,</samp> |
+| [AdamW](results/stories-pilot-s00-ce-r00/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Hessian trace](results/stories-pilot-s00-trace-r01/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Third order](results/stories-pilot-s00-third-r01/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Squared Hessian](results/stories-pilot-s00-hessian_norm-r03/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Scrambled signs](results/stories-pilot-s00-sham-r01/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Trace + third](results/stories-pilot-s00-combined-r01/samples.jsonl) | <samp> to play on the cat.</samp> |
+| [Initial checkpoint](results/stories-control-s00-initial-r00/samples.jsonl) | <samp> break painted pleaseerp gif neat lead bro comfort rid shr search impressedosairs try ants oss note daughter woodLater rest independent stars stonesiver mixaybe Le spoon readMe fingersiew embar bached mail</samp> |
+| [Unigram](results/stories-control-s00-unigram-r00/samples.jsonl) | <samp> it said her mom girlan he said that fell flut back&#x27;s hard. a them into work protectt hug?&quot; his and little teeth &quot;What sky some Timmy and on <br> down As&#x27;s<br> very</samp> |
 
-Recorded 90 runs, including 89 with a completed summary.
+The 8 model continuations contain 3 distinct texts.
 
-TinyStories hybrid follow-up: 23 of 48 full runs and 5 of 8 shared checkpoints complete. Width analysis status is “awaiting eight paired width measurements”. Adaptive was narrower than the fixed ramp in 4 bracket-resolved pairs. Even the most favorable completion of the eight planned pairs gives raw p ≥ 0.63671875. The registered joint width-superiority criterion is unreachable. [Width measurements, scores and controls](reports/hybrid/results.md)
+</details>
+
+<details><summary>Pythia-410M adapters · pilot arms, ablations and untrained controls · same prompt, seed 0</summary>
+
+| Source | Text |
+| --- | --- |
+| **Prompt** · model input | <samp>One of the central objectives of contemporary neuroimaging research is to<br>create predictive models</samp> |
+| **Reference** · actual dev continuation | <samp> that can disentangle the connection between patterns<br>of functional connectivity across the entire brain and various behavioral<br>traits. Previous studies have shown that models trained to predict behavioral<br>features from the individual&#x27;s functional</samp> |
+| [AdamW](results/abstracts-pilot-s00-ce-r00/samples.jsonl) | <samp> that will accurately predict the behavior of<br>patient-specific neurological disorders such as epilepsy. In this paper, we<br>present a novel dataset of EEG data recorded from children with focal<br>subcortical epilepsy</samp> |
+| [Hessian trace](results/abstracts-pilot-s00-trace-r01-fp64/samples.jsonl) | <samp> that will be used to assess the cognitive<br>performance of neurological disorders. We will focus on three major areas:<br>(1) the nervous system as a whole, (2) the brain regions that</samp> |
+| [Third order](results/abstracts-pilot-s00-third-r01-fp64/samples.jsonl) | <samp> that will accurately predict the behavior of<br>patient-specific neurological disorders such as epilepsy. In this paper, we<br>present a novel dataset of EEG data recorded from children with focal<br>subcortical epilepsy</samp> |
+| [Squared Hessian](results/abstracts-pilot-s00-hessian_norm-r03-fp64/samples.jsonl) | <samp> that will be used to assess the cognitive<br>performance of neurological disorders. We will focus on three major areas:<br>(1) the nervous system as a whole, (2) the brain regions that</samp> |
+| [Scrambled signs](results/abstracts-pilot-s00-sham-r01-fp64/samples.jsonl) | <samp> that will accurately predict the behavior of<br>patient-specific neurological disorders such as epilepsy. In this paper, we<br>present a novel dataset of EEG data recorded from children with focal<br>subcortical epilepsy</samp> |
+| [Trace + third](results/abstracts-pilot-s00-combined-r01-fp64/samples.jsonl) | <samp> that will be used to assess the cognitive<br>performance of neurological disorders. We will focus on three major<br>models that have demonstrated predictive ability. The first model, the<br>cognitive function model, is</samp> |
+| [Initial checkpoint](results/abstracts-control-s00-initial-r00/samples.jsonl) | <samp> that will be used by neuroscience researchers to<br>identify cases of a disease or to select appropriate therapeutic intervention.<br><br>The research of Peter Seager and colleagues has demonstrated that the brain<br>can</samp> |
+| [Unigram](results/abstracts-control-s00-unigram-r00/samples.jsonl) | <samp> neural. is novel In used describe sacrific the theruction<br> To their<br>zo than chronic current the the factor an( simultaneouslyrelated<br>exchange<br>purpose,) was} standards<br> of<br> radio.</samp> |
+
+The 8 model continuations contain 5 distinct texts.
+
+</details>
 
 [Full score table, strength search and per-seed test differences](reports/summary.md)
-
-![Directional width by TinyStories arm and seed](docs/figures/hybrid_width.png)
-
-![Parameter-space computation graph](docs/figures/architecture.png)
-
-![Paired test differences](docs/figures/paired.png)
-
-![Development NLL](docs/figures/curves.png)
 
 ### Full generations by method
 
@@ -386,9 +593,68 @@ uv run --locked thirdloss study --with-hybrid --with-flatness
 
 This trains both model families, runs the six hybrid variants, evaluates the frozen models, and measures flatness for each checkpoint and reference. Repeating the study command resumes it. To measure existing saved models separately, run `uv run --locked thirdloss flatness --phase all`. In another terminal, `uv run --locked thirdloss dashboard --port 18765` serves live accuracy, loss and curvature. Regenerate the paper, plots and tables with `uv run --locked thirdloss report`. [Setup, checkpoint loading and publication](docs/runbook.md) · [Document splits](docs/data.md) · [Model collection](https://huggingface.co/collections/BurnyCoder/third-derivatives-in-language-model-training-6b067fb7d5ae3eca49ebb378)
 
-The pipeline pins the source texts, splits by document, learns the stories tokenizer using training documents, and freezes the evaluation definition. Identical initializations and document orders pair the competing objectives. The smaller model trains all weights. The pretrained model trains only attention adapters. Examine both improvement and deterioration across seeds and both computational budgets. [TinyStories](https://arxiv.org/pdf/2305.07759) · [Pythia](https://huggingface.co/EleutherAI/pythia-410m) · [Common Pile](https://huggingface.co/datasets/common-pile/arxiv_abstracts_filtered) · [LoRA](https://arxiv.org/pdf/2106.09685)
+The test suite uses small synthetic inputs and needs no downloads. Its one CUDA comparison is skipped on a machine without a GPU. Copy the configuration template before the first run.
 
-## Milestones
+```sh
+cp .env.example .env
+uv run --locked pytest
+uv run --locked thirdloss report
+uv run --locked thirdloss progress
+```
+
+`.env` sets `THIRDLOSS_STORAGE` for corpora, checkpoints and Hub downloads, and the derivative device and math threads for the adapter stage. Publishing with `uv run --locked thirdloss publish` uses an existing Hugging Face login. Load any published checkpoint with the code in the runbook. [Load a published checkpoint](docs/runbook.md#load-a-published-checkpoint) · [Reproduce the scientific audit](docs/runbook.md#reproducing-the-scientific-audit)
+
+## Repository layout
+
+```text
+src/thirdloss/    Python package. cli.py is the entry point; study.py runs the stages in order.
+                  data.py, models.py, penalties.py, objectives.py, train.py, evaluation.py,
+                  analysis.py, hybrid.py, width.py, checkpoint_flatness.py, report_*.py, hub_archive.py
+tests/            pytest suite for derivatives, data, training, analysis, flatness and reports
+docs/             explorer (index.html, explorer.js), figures/, derivations, runbook, data notes, Hub cards
+reports/          preregistration, amendments, run matrix, per-run ledger, reviews, paper.pdf, summary.md
+results/          raw per-run records, calibration, selection, verification and analysis files
+logs/             local timestamped logs, kept out of Git and mirrored to Hugging Face
+```
+
+## Status, run matrix and to-do
+
+<!-- STATUS:START -->
+
+### Current and planned runs
+
+**Snapshot at 2026-12-08T01:01:06+00:00** · 201/305 experimental milestones complete.
+
+**Recorded activity** · Experiments paused by request. The remaining runs have no scheduled start date.
+
+**First run on resumption** · Research abstracts · Third derivative · confirm seed 5 (1%).
+
+The measured remaining-time scenarios are 18.82–19.42 machine-hours.
+
+| Work | Complete | Remaining | Planned |
+| --- | --- | --- | --- |
+| TinyStories · development and controls | 12 | 0 | 12 |
+| TinyStories · full-budget primary runs | 24 | 0 | 24 |
+| TinyStories · frozen tests | 24 | 0 | 24 |
+| TinyStories · checkpoint flatness | 64 | 28 | 92 |
+| Research abstracts · development and controls | 12 | 0 | 12 |
+| Research abstracts · full-budget primary runs | 12 | 12 | 24 |
+| Research abstracts · frozen tests | 0 | 24 | 24 |
+| Research abstracts · checkpoint flatness | 25 | 12 | 37 |
+| TinyStories · shared hybrid checkpoints | 5 | 3 | 8 |
+| TinyStories · full hybrid runs | 23 | 25 | 48 |
+
+Recorded 90 runs, including 89 with a completed summary.
+
+TinyStories hybrid follow-up: 23 of 48 full runs and 5 of 8 shared checkpoints complete. Width analysis status is “awaiting eight paired width measurements”. [Width measurements, scores and controls](reports/hybrid/results.md)
+
+Seed sensitivity is the final stage, after both primary test evaluations, all hybrid replications and checkpoint flatness. [Final seed-sensitivity report](reports/seed-sensitivity.md)
+
+[Finished, active and planned experiments](reports/planned-runs.md#current-evidence-and-remaining-runs) · [Live measurements](https://huggingface.co/spaces/BurnyCoder/thirdloss-explorer)
+
+<!-- STATUS:END -->
+
+### Milestones and next steps
 
 **Seed sensitivity runs last.** Both stages complete their single-seed variants, controls and first full-budget comparison before the remaining primary confirmations. After the frozen tests, hybrid replications and checkpoint flatness, the final report measures how much the outcomes change across seeds. [Execution order](reports/amendments/seed-sensitivity-last.md) · [Final seed-sensitivity report](reports/seed-sensitivity.md)
 
