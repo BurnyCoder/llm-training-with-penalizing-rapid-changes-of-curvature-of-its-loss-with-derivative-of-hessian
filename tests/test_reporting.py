@@ -110,3 +110,26 @@ def test_setup_table_reads_budgets_corpora_and_derivative_precision_from_records
     assert "Pythia-410M" in table and "TinyStories" not in table
     assert "| 1,000 / 20 / 30 |" in table and "| — / 524,288 |" in table
     assert "| float64 on cpu |" in table and "1%, 10% / third 1%" in table
+
+
+def test_technology_table_reads_constraints_and_locked_versions(tmp_path):
+    """Versions come from pyproject.toml and uv.lock, and transitive packages are labeled as such."""
+    from thirdloss.readme_setup import technology_table
+    assert "needs pyproject.toml and uv.lock" in technology_table(tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[project]\nrequires-python = ">=3.12"\ndependencies = ["torch==9.1.0"]\n',
+                                             encoding="utf-8")
+    (tmp_path / "uv.lock").write_text('[[package]]\nname = "torch"\nversion = "9.1.0+cu1"\n\n'
+                                      '[[package]]\nname = "pillow"\nversion = "4.2"\n', encoding="utf-8")
+    table = technology_table(tmp_path)
+    assert "| `==9.1.0` | 9.1.0+cu1 |" in table and "| via a dependency | 4.2 |" in table and "`>=3.12`" in table
+
+
+def test_poster_conclusion_states_each_registered_decision_in_words():
+    """The poster's conclusion names significant and non-significant baselines and pending stages."""
+    from thirdloss.report_figures import conclusion
+    comparisons = {"ce": {"interpretation": "inconclusive"}, "trace": {"interpretation": "improved"}}
+    text = conclusion({"stages": {"stories": {"complete": True, "status": "inconclusive", "comparisons": comparisons},
+                                  "abstracts": {"complete": False}}})
+    assert ("third order was significantly better than Hessian trace, and not significantly better than AdamW on test NLL. "
+            "This does not support the preregistered hypothesis.") in text
+    assert "Pythia-410M adapters: the registered test is still pending." in text

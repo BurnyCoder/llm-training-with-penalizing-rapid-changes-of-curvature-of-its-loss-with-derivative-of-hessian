@@ -1,12 +1,58 @@
-"""Describe models, corpora, budgets and hardware for the README from run records and corpus manifests.
+"""Describe models, corpora, budgets, hardware and software for the README from records and project files.
 
-Every number comes from a recorded run configuration, a prepared-corpus manifest or a constant that the
-training code itself uses, so the table cannot drift from what was actually trained.
+Every number comes from a recorded run configuration, a prepared-corpus manifest, a constant that the
+training code itself uses, or the project's dependency files, so the tables cannot drift from what was run.
 """
+
+import re
+import tomllib
+from pathlib import Path
 
 from .models import LORA_SETTINGS, PYTHIA, REVISION, StoryConfig
 from .readme_comparisons import STAGES
 from .report_records import completed, markdown_table
+
+# What each dependency does in this project, with its documentation. Versions come from pyproject.toml and uv.lock.
+ROLES = {
+    "torch": ("Training, nested Hessian-vector products and the fourth-order penalty gradient", "https://pytorch.org/docs/stable/autograd.html"),
+    "transformers": ("Pinned Pythia-410M model", "https://huggingface.co/docs/transformers"),
+    "peft": ("LoRA adapters on the attention projections", "https://huggingface.co/docs/peft"),
+    "huggingface-hub": ("Pinned corpus and model downloads, and publication", "https://huggingface.co/docs/huggingface_hub"),
+    "tokenizers": ("TinyStories tokenizer trained on training documents", "https://huggingface.co/docs/tokenizers"),
+    "safetensors": ("Fitted weight files", "https://huggingface.co/docs/safetensors"),
+    "pyarrow": ("Reading the TinyStories parquet shards", "https://arrow.apache.org/docs/python/"),
+    "numpy": ("Seeded window and gate sampling, token arrays", "https://numpy.org/doc/stable/"),
+    "scipy": ("Independent re-check of the sign tests in the scientific audit", "https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.binomtest.html"),
+    "matplotlib": ("Figures, the animation, the summary card and the poster", "https://matplotlib.org/stable/"),
+    "pillow": ("GIF encoding for the animation (installed with Matplotlib)", "https://pillow.readthedocs.io/"),
+    "reportlab": ("Paper PDF", "https://docs.reportlab.com/"),
+    "filelock": ("Locks shared by concurrent training, flatness and publication processes", "https://py-filelock.readthedocs.io/"),
+    "httpx": ("Verified public HTTPS fallback for corpus downloads", "https://www.python-httpx.org/"),
+    "python-dotenv": ("`.env` configuration", "https://saurabh-kumar.com/python-dotenv/"),
+    "psutil": ("Process memory measurements", "https://psutil.readthedocs.io/"),
+    "pytest": ("Test suite", "https://docs.pytest.org/"),
+    "pypdf": ("Reading the generated paper in tests", "https://pypdf.readthedocs.io/"),
+}
+
+
+def technology_table(root):
+    """List Python and each dependency with its role, the constraint in pyproject.toml and the version in uv.lock."""
+    root = Path(root)
+    if not ((root / "pyproject.toml").is_file() and (root / "uv.lock").is_file()):
+        return "The technology table needs pyproject.toml and uv.lock in the project root."
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    locked = {p["name"]: p["version"] for p in tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))["package"]}
+    declared = project["project"]["dependencies"] + project.get("dependency-groups", {}).get("dev", [])
+    # A requirement string is a name followed by its version specifier (PEP 508): https://peps.python.org/pep-0508/
+    constraints = {m["name"].lower(): m["spec"] for m in (re.match(r"(?P<name>[A-Za-z0-9_.-]+)\s*(?P<spec>.*)", d) for d in declared)}
+    pinned = root / ".python-version"
+    rows = [["[Python](https://docs.python.org/3.12/)", "Interpreter, managed by [uv](https://docs.astral.sh/uv/)",
+             f"`{project['project']['requires-python']}`",
+             pinned.read_text(encoding="utf-8").strip()+" (`.python-version`)" if pinned.is_file() else "—"]]
+    for name, (role, url) in ROLES.items():
+        spec = constraints.get(name)
+        rows.append([f"[{name}]({url})", role, f"`{spec}`" if spec else "via a dependency", locked.get(name, "—")])
+    return markdown_table(rows, ["Package", "Role in this project", "Constraint in pyproject.toml", "Locked version (uv.lock)"])
 
 
 def _record(study, stage, phase, method=None):
